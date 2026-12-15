@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#07060a" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cpath d=%22M2 12c3-6 9-9 15-8l5-2-2 5c1 3 0 7-3 9l2 4-5-2c-4 1-8 0-12-6z%22 fill=%22%23c9a24a%22/%3E%3C/svg%3E" />
+  <title>DRAGONFALL — Dark Fantasy RPG</title>
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+    <div id="vignette"></div>
+    <div id="hurt-flash"></div>
+    <div id="letterbox"><div class="lb top"></div><div class="lb bottom"></div></div>
+
+    <!-- ============ HUD ============ -->
+    <div id="hud" class="hidden">
+      <div id="player-frame">
+        <div class="emblem"><span id="hud-level">1</span><small>SV</small></div>
+        <div class="frame-body">
+          <div class="frame-name"><span id="hud-name">Gölge Avcısı</span><span id="hud-status"></span></div>
+          <div class="bar hp"><div class="fill" id="hp-fill"></div><div class="ghost" id="hp-ghost"></div><span id="hp-text"></span></div>
+          <div class="bar mp"><div class="fill" id="mp-fill"></div><span id="mp-text"></span></div>
+          <div class="bar xp"><div class="fill" id="xp-fill"></div><span id="xp-text"></span></div>
+        </div>
+      </div>
+      <div id="points-badge" class="hidden"></div>
+
+      <div id="minimap-wrap">
+        <canvas id="minimap" width="180" height="180"></canvas>
+        <div class="mm-ring"></div>
+        <div class="mm-north">K</div>
+        <div id="zone-label"></div>
+        <div id="gold-label"><i class="coin"></i><span id="gold-text">0</span></div>
+      </div>
+      <div id="objective"></div>
+
+      <div id="quest-tracker"></div>
+
+      <div id="boss-bar" class="hidden">
+        <div class="boss-name" id="boss-name"></div>
+        <div class="boss-title" id="boss-title"></div>
+        <div class="boss-hp"><div class="fill" id="boss-fill"></div><div class="ghost" id="boss-ghost"></div>
+          <i class="mark m66"></i><i class="mark m33"></i></div>
+      </div>
+
+      <div id="xp-strip"><div id="xp-strip-fill"></div></div>
+      <div id="skillbar"></div>
+
+      <div id="interact-prompt" class="hidden"></div>
+      <div id="extract-prompt" class="hidden"><div class="arise">YÜKSEL</div><div class="sub" id="extract-sub"></div></div>
+      <div id="toasts"></div>
+      <div id="zone-banner"><div class="zb-name"></div><div class="zb-sub"></div></div>
+      <div id="enemy-bars"></div>
+      <div id="damage-layer"></div>
+      <div id="lock-reticle" class="hidden"></div>
+      <div id="fps" class="hidden"></div>
+      <div id="top-buttons">
+        <button data-panel="character" title="Karakter (C)">C</button>
+        <button data-panel="inventory" title="Envanter (I)">I</button>
+        <button data-panel="skills" title="Yetenekler (K)">K</button>
+        <button data-panel="shadows" title="Gölge Ordusu (G)">G</button>
+        <button data-panel="quests" title="Görevler (J)">J</button>
+        <button data-panel="map" title="Dünya Haritası (M)">M</button>
+        <button data-panel="pause" title="Menü (ESC)">☰</button>
+      </div>
+    </div>
+
+    <!-- ============ Mobil kontroller ============ -->
+    <div id="mobile-controls" class="hidden">
+      <div id="joy-zone"><div id="joy-base"><div id="joy-knob"></div></div></div>
+      <div id="look-zone"></div>
+      <div id="mobile-buttons">
+        <button class="mb big" data-act="attack">⚔</button>
+        <button class="mb" data-act="heavy">✦</button>
+        <button class="mb" data-act="dodge">⤳</button>
+        <button class="mb" data-act="jump">⤒</button>
+        <button class="mb sk" data-act="skill1">Q</button>
+        <button class="mb sk" data-act="skill2">E</button>
+        <button class="mb sk" data-act="skill3">R</button>
+        <button class="mb small" data-act="interact">F</button>
+        <button class="mb small" data-act="lock">◎</button>
+        <button class="mb small" data-act="potionHp">❤</button>
+      </div>
+    </div>
+
+    <!-- ============ Paneller / ekranlar ============ -->
+    <div id="panel-root" class="hidden">
+      <div class="panel-backdrop"></div>
+      <div class="panel" id="panel">
+        <div class="panel-tabs" id="panel-tabs"></div>
+        <button class="panel-close" id="panel-close" title="Kapat (ESC)">✕</button>
+        <div class="panel-content" id="panel-content"></div>
+      </div>
+    </div>
+
+    <div id="overlay-root"></div>
+
+    <div id="levelup" class="hidden">
+      <div class="lu-glow"></div>
+      <div class="lu-text">LEVEL UP</div>
+      <div class="lu-sub" id="lu-sub"></div>
+    </div>
+
+    <div id="boss-intro" class="hidden">
+      <div class="bi-line"></div>
+      <div class="bi-name" id="bi-name"></div>
+      <div class="bi-title" id="bi-title"></div>
+      <div class="bi-line"></div>
+    </div>
+
+    <div id="main-menu" class="screen">
+      <div class="menu-inner">
+        <div class="logo">
+          <div class="logo-sub">Kadim Ejderhanın Uyanışı</div>
+          <h1>DRAGONFALL</h1>
+          <div class="logo-line"></div>
+        </div>
+        <div class="menu-buttons" id="menu-buttons"></div>
+        <div class="menu-foot">
+          <span>WASD hareket · Fare kamera · Sol/Sağ tık saldırı · Shift kaçınma · Q/E/R yetenek · F etkileşim</span>
+          <span id="menu-version"></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="loading" class="screen">
+      <div class="load-inner">
+        <h1>DRAGONFALL</h1>
+        <div class="load-bar"><div class="load-fill" id="load-fill"></div></div>
+        <div class="load-text" id="load-text">Dünya uyanıyor…</div>
+      </div>
+    </div>
+    <div id="fade"></div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

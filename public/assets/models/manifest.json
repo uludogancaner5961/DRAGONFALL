@@ -1,0 +1,4 @@
+{
+  "_aciklama": "GLB modellerini bu klasöre koyup aşağıya ekleyin. Anahtar adları: player, goblin, skeleton, orc, spider, shadowKnight, wyvern, dragonGuard, morvath, commander, vyrax, astragon. Örnek: \"player\": { \"file\": \"knight.glb\", \"height\": 1.85, \"rotationY\": 0, \"clips\": { \"attack1\": [\"Sword_Slash\"] } }",
+  "models": {}
+}
