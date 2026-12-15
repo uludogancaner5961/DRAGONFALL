@@ -1,0 +1,4 @@
+{
+  "_aciklama": "Ses dosyalarını bu klasöre koyup aşağıya ekleyin; eklenen isim için prosedürel sentez yerine dosya çalınır. İsimler: swing, swingHeavy, hit, hitBone, slam, explosion, roar, breath, fire, thunder, shadow, arise, levelUp, coin, pickup, chest, playerHurt, enemyDeath, growl, wing, bite, dash, dodge, potion, equip, quest, questComplete ... Örnek: \"roar\": \"dragon_roar.ogg\"",
+  "sounds": {}
+}

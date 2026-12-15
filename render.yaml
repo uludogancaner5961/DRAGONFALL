@@ -1,0 +1,23 @@
+# Render Blueprint – DRAGONFALL (çok oyunculu)
+# Çok oyunculu mod (Socket.IO) için "Web Service" gerekir; Static Site'ta yalnızca tek oyunculu çalışır.
+# Render Dashboard → New → Blueprint ile bu dosyayı seçebilir ya da aynı ayarları elle girebilirsin.
+# Supabase değerlerini Render panelinde Environment sekmesinden gir (sync: false → depoda saklanmaz).
+services:
+  - type: web
+    runtime: node
+    name: dragonfall
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
