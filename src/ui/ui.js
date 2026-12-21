@@ -3,7 +3,7 @@ import { HUD } from './hud.js';
 import { Panels } from './panels.js';
 import { MobileControls } from './mobile.js';
 import { SaveSystem } from '../systems/save.js';
-import { GAME_VERSION, ZONES, QUALITY_ORDER, QUALITY_LABELS } from '../config.js';
+import { GAME_VERSION, ZONES, QUALITY_ORDER, QUALITY_LABELS, DUNGEONS, DUNGEON_ORDER } from '../config.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -191,6 +191,32 @@ export class UI {
     const m = this.modal(`<h1 style="font-size:22px;letter-spacing:3px">EMİN MİSİN?</h1><p>${text}</p>
       <div class="acts"><button class="btn red" data-x="yes">Evet</button><button class="btn" data-x="no">Vazgeç</button></div>`);
     m._handlers = { yes: onYes };
+  }
+
+  /** Zindan seçimi: tek başına gir ya da (parti lideri) partiyle başlat */
+  dungeonPicker() {
+    const g = this.game;
+    const coop = g.online?.coop;
+    const inParty = !!coop?.party;
+    const leader = inParty && coop.isLeader();
+    const L = g.state.level;
+    const rows = DUNGEON_ORDER.map((id) => {
+      const D = DUNGEONS[id];
+      const low = L < D.level - 5;
+      return `<div class="dg-row ${low ? 'locked' : ''}"><div><b>${D.name}</b> <span class="muted">Sv ${D.level} · ${D.sub}</span>
+        <div class="muted" style="font-size:11px">Mini boss: ${D.mini.name} · Final: ${D.boss.name}, ${D.boss.title}</div></div>
+        <div class="dg-acts">${inParty
+          ? (leader ? `<button class="btn sm" data-x="p:${id}" ${low ? 'disabled' : ''}>Partiyle Başlat</button>` : '')
+          : `<button class="btn sm" data-x="s:${id}" ${low ? 'disabled' : ''}>Gir</button>`}</div></div>`;
+    }).join('');
+    const note = inParty ? (leader ? 'Başlattığında tüm çevrimiçi parti üyeleri zindana ışınlanır. Zorluk oyuncu sayısına göre artar.' : 'Partideyken zindanı parti lideri başlatır.') : `Seviye sınırı: zindan seviyesinin en çok 5 altı. Senin seviyen: ${L}`;
+    const m = this.modal(`<h1 style="font-size:24px;letter-spacing:4px">ZİNDANLAR</h1><div class="sub">${note}</div>
+      <div class="dg-list">${rows}</div><div class="acts"><button class="btn" data-x="close">Kapat</button></div>`, 'dg-modal');
+    m._handlers = {};
+    for (const id of DUNGEON_ORDER) {
+      m._handlers[`s:${id}`] = () => { g.dungeonDefId = id; g.travel('dungeon'); };
+      m._handlers[`p:${id}`] = () => g.online.emit('party:dungeon', { id }, (r) => { if (!r || !r.ok) this.toast(r?.reason || 'Başlatılamadı', 'warn'); });
+    }
   }
 
   showReward({ title, subtitle, lines }) {

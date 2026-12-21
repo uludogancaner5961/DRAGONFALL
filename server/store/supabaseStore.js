@@ -2,7 +2,7 @@
 // Sunucu, gizli anahtarla (service_role / sb_secret_...) yalnızca supabase/schema.sql
 // içindeki df_* fonksiyonlarını çağırır. Tablolar istemci yazmalarına kapalıdır (RLS).
 import { createClient } from '@supabase/supabase-js';
-import { computeDerived, titleFor } from '../../src/shared/rules.js';
+import { computeDerived, titleFor, migrateCharacter } from '../../src/shared/rules.js';
 import { createNewState } from '../../src/systems/progression.js';
 import { generateItem, makeConsumable } from '../../src/inventory/items.js';
 import { freshBudgets } from '../validate.js';
@@ -38,6 +38,8 @@ function rowToAccount(row) {
   character.level = row.level ?? character.level;
   character.xp = Number(row.xp ?? character.xp);
   character.gold = Number(row.gold ?? character.gold);
+  if (!ch.statVer) delete character.statVer; // varsayılan durumdan gelen sürüm taşımayı atlatmasın
+  migrateCharacter(character); // eski (4 özellik, Sv60 eğrisi) kayıtlar yeni sisteme
   return {
     id: row.id,
     charName: row.char_name,
@@ -145,6 +147,23 @@ export class SupabaseStore {
   async leaderboard(sort, limit = 10) {
     return (await this.rpc('df_leaderboard', { p_sort: sort, p_limit: limit })) || [];
   }
+
+  // ---------------------------------------------------------------- Parti / arkadaş (003_coop.sql)
+  partyOf(userId) { return this.rpc('df_party_of', { p_user: userId }); }
+  partyGet(partyId) { return this.rpc('df_party_get', { p_party: partyId }); }
+  partyCreate(userId, role) { return this.rpc('df_party_create', { p_user: userId, p_role: role }); }
+  partyInvite(partyId, from, to, ttl, max) { return this.rpc('df_party_invite', { p_party: partyId, p_from: from, p_to: to, p_ttl_seconds: ttl, p_max: max }); }
+  partyAccept(partyId, userId, max) { return this.rpc('df_party_accept', { p_party: partyId, p_user: userId, p_max: max }); }
+  partyDecline(partyId, userId) { return this.rpc('df_party_decline', { p_party: partyId, p_user: userId }); }
+  partyLeave(userId) { return this.rpc('df_party_leave', { p_user: userId }); }
+  partyKick(partyId, leader, target) { return this.rpc('df_party_kick', { p_party: partyId, p_leader: leader, p_target: target }); }
+  partySetLeader(partyId, leader, target) { return this.rpc('df_party_set_leader', { p_party: partyId, p_leader: leader, p_target: target }); }
+  partySetRole(userId, role) { return this.rpc('df_party_set_role', { p_user: userId, p_role: role }); }
+  findProfile(name) { return this.rpc('df_find_profile', { p_name: name }); }
+  friendRequest(from, to, max) { return this.rpc('df_friend_request', { p_from: from, p_to: to, p_max: max }); }
+  friendAccept(userId, from) { return this.rpc('df_friend_accept', { p_user: userId, p_from: from }); }
+  friendRemove(userId, other) { return this.rpc('df_friend_remove', { p_user: userId, p_other: other }); }
+  async friendsOf(userId) { return (await this.rpc('df_friends_of', { p_user: userId })) || []; }
 
   async ping() {
     await this.rpc('df_leaderboard', { p_sort: 'wins', p_limit: 1 });

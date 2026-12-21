@@ -39,6 +39,7 @@ export class Combatant {
     this.hp = 100;
     this.maxHp = 100;
     this.def = 0;
+    this.evasion = 0.05; // bosslar ve özel düşmanlar için varsayılan kaçınma
     this.flashT = 0;
     this.burn = null;
     this.stun = 0;
@@ -59,7 +60,7 @@ export class Combatant {
   }
 
   takeDamage(amount, opts = {}) {
-    if (this.dead) return;
+    if (this.dead || this.netId) return; // ortak canavarın canı sunucudadır (bkz. net/coop.js)
     this.hp -= amount;
     this.flashT = 0.14;
     this.barTime = 6;
@@ -74,6 +75,11 @@ export class Combatant {
 
   applyBurn(dps, dur) {
     if (this.dead) return;
+    if (this.netId && this.game.coop) { // ortak canavar: yanma hasarını sunucu hesaplar, burada yalnızca görüntü
+      this.game.coop.dot(this, dps, dur);
+      this.burn = { dps: 0, t: dur, tick: Infinity };
+      return;
+    }
     this.burn = { dps, t: dur, tick: 0 };
   }
 
@@ -135,6 +141,7 @@ export class Enemy extends Combatant {
     this.maxHp = this.hp = Math.round(st.hp * em.hp);
     this.dmg = Math.round(st.dmg * em.dmg);
     this.def = st.def;
+    this.evasion = st.evasion;
     this.xp = Math.round(st.xp * em.xp);
     this.goldRange = [T.gold[0] * em.gold * (1 + level * 0.2), T.gold[1] * em.gold * (1 + level * 0.2)];
     this.name = named || (elite ? `Elit ${T.name}` : T.name);
@@ -198,16 +205,59 @@ export class Enemy extends Combatant {
       const d = this.position.distanceTo(p.position);
       if (d < this.aggro || (this.state !== 'idle' && this.state !== 'patrol' && d < this.aggro * 2.2)) { best = p; bd = d * (this.lastHitBy === 'shadow' ? 1.5 : 1); }
     }
+    if (best === p && g.coop?.myRole === 'tank') bd *= 0.5;
     for (const s of g.shadows.active) {
       if (s.dead) continue;
       const d = this.position.distanceTo(s.position);
       if (d < this.aggro && d < bd) { best = s; bd = d; }
     }
+    // ortak oyun (host): diğer parti üyeleri de hedef; tank rolü öncelikli
+    for (const r of g.coop?.targets() || []) {
+      const d = this.position.distanceTo(r.position);
+      if (!(d < this.aggro || (this.state !== 'idle' && this.state !== 'patrol' && d < this.aggro * 2.2))) continue;
+      const w = d * (r.role === 'tank' ? 0.5 : 1);
+      if (w < bd) { best = r; bd = w; }
+    }
     return best;
+  }
+
+  /** Kukla: host'un duyurduğu saldırıyı oynat */
+  netAttack(name, o = {}) {
+    Enemy.prototype.startAttack.call(this, name, { ...o, net: true });
+  }
+
+  /** Kukla güncellemesi: yapay zekâ yok; konum host'tan, saldırı (ve yerel oyuncuya isabeti) yerelde */
+  puppetUpdate(dt, distToCam) {
+    const g = this.game;
+    if (this.state === 'attack') this.updateAttack(dt);
+    else if (this.state === 'hit' && this.stateT > 0.42) this.setState('chase');
+    const n = this.netPos;
+    const gh = g.physics.groundHeight(this.position.x, this.position.z);
+    if (n) {
+      const k = 1 - Math.exp(-dt * 10);
+      const px = this.position.x, pz = this.position.z;
+      this.position.x += (n.x - px) * k;
+      this.position.z += (n.z - pz) * k;
+      this.position.y = this.flying ? this.position.y + (n.y - this.position.y) * k : gh;
+      this.facing = lerpAngle(this.facing, n.r, k);
+      this.velocity.set((this.position.x - px) / Math.max(dt, 1e-3), 0, (this.position.z - pz) / Math.max(dt, 1e-3));
+      if (this.state !== 'attack' && this.state !== 'hit') this.state = n.st === 0 ? 'idle' : 'chase';
+      if (this.flying) {
+        this.airPhase = n.st === 2;
+        this.flyingLow = this.position.y - gh < 3.5;
+        if (this.view.p) { this.view.p.flap = this.position.y - gh > 1 ? 1 : 0; this.view.p.bodyPitch = this.airPhase ? 0.15 : 0; }
+      }
+    }
+    this.animate(dt, distToCam);
   }
 
   onDamaged(amount, opts) {
     if (this.state === 'idle' || this.state === 'patrol') this.alert();
+    // boss: sersemleme yalnızca duruş kırılınca (bkz. bossBrain.js)
+    if (this.brain) {
+      if (this.brain.hit(amount, opts) && this.onPoiseBreak) this.onPoiseBreak();
+      return;
+    }
     if (opts.knockback && !this.isBoss) {
       const resist = this.type === 'orc' || this.type === 'dragonGuard' ? 0.35 : this.isElite ? 0.5 : 1;
       const dir = opts.knockDir || _v.set(Math.sin(this.facing + Math.PI), 0, Math.cos(this.facing + Math.PI));
@@ -258,6 +308,7 @@ export class Enemy extends Combatant {
     this.stateT += dt;
     this.attackCd -= dt;
     this.rangedCd -= dt;
+    if (this.puppet) return this.puppetUpdate(dt, distToCam);
     if (this.stun > 0) {
       this.stun -= dt;
       if (Math.random() < dt * 4) g.effects.magic(_v.copy(this.position).setY(this.position.y + this.height), 0xbfe8ff, 2, 0.5, 0.15, 0.4);
@@ -343,7 +394,7 @@ export class Enemy extends Combatant {
     } else if (this.state === 'return') {
       const dx = this.home.x - this.position.x, dz = this.home.z - this.position.z;
       const d = Math.hypot(dx, dz);
-      this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.3 * dt);
+      if (!this.netId) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.3 * dt);
       if (d < 1.5) { this.setState('idle'); this.target = null; }
       else { moveX = dx / d; moveZ = dz / d; moveSpeed = this.speed; this.faceTo(this.home, dt, 6); }
       const t = this.pickTarget();
@@ -404,7 +455,10 @@ export class Enemy extends Combatant {
         this.view.p.bodyPitch = this.airPhase ? 0.15 : 0;
       }
     } else this.position.y = gh;
+    this.animate(dt, distToCam);
+  }
 
+  animate(dt, distToCam) {
     // animasyon
     const hs = Math.hypot(this.velocity.x, this.velocity.z);
     if (this.state !== 'attack' && this.state !== 'hit' && this.state !== 'alert') {
@@ -454,7 +508,8 @@ export class Enemy extends Combatant {
 
   startAttack(name, opts = {}) {
     const a = ATTACKS[name];
-    if (!a) return;
+    if (!a || (this.puppet && !opts.net)) return;
+    if (this.netId && !this.puppet) this.game.coop?.onMobAttack(this, name, opts);
     const speedMul = this.isElite ? 0.9 : 1;
     const sc = this.attackScale || 1;
     this.atk = { ...a, name, dur: a.dur * speedMul, dash: opts.dash, range: (a.range || 0) * sc, aoe: a.aoe ? a.aoe * sc : 0, offset: 1.2 * sc };

@@ -120,7 +120,8 @@ export class Player {
     }
     // sersemleme: büyük darbeler saldırıyı keser
     const stagger = amount > this.maxHp * 0.08 || opts.knockback > 6;
-    if (stagger && this.state !== 'heavy' && this.state !== 'cast' && this.state !== 'dodge') {
+    // opts.interrupt: boss karşı saldırısı ağır vuruşu ve büyüyü de keser
+    if (stagger && this.state !== 'dodge' && (opts.interrupt || (this.state !== 'heavy' && this.state !== 'cast'))) {
       this.setState('hit');
       this.view.play('hit', { duration: 0.38, once: true });
     }

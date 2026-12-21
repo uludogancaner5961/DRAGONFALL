@@ -1,6 +1,7 @@
 // Kayıt sistemi (localStorage). İleride sunucu kaydına geçmek için tek nokta.
 import { SAVE_KEY, SETTINGS_KEY } from '../config.js';
 import { createNewState } from './progression.js';
+import { migrateCharacter } from '../shared/rules.js';
 
 function safeStorage() {
   try {
@@ -36,7 +37,8 @@ export const SaveSystem = {
       merged.skills = { ...base.skills, ...(data.skills || {}) };
       merged.quests = { active: {}, done: [], ...(data.quests || {}) };
       merged.counters = { ...base.counters, ...(data.counters || {}) };
-      return merged;
+      if (!data.statVer) delete merged.statVer; // eski kayıt: taşıma çalışsın
+      return migrateCharacter(merged);
     } catch (e) {
       console.warn('[Save] Kayıt okunamadı:', e);
       return null;

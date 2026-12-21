@@ -204,7 +204,7 @@ export class Combat {
       this.server.toRoom(vic.room, 'dodged', { t: vic.sid, a: att.sid });
       return 0;
     }
-    const final = mitigate(roll.amount, vic.d.defense);
+    const final = mitigate(roll.amount, vic.d.defense, vic.d.damageReduction || 0);
     vic.hp = Math.max(0, vic.hp - final);
     vic.lastHurtAt = now;
     vic.lastHitBy = att.accountId;

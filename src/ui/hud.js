@@ -250,6 +250,14 @@ export class HUD {
       else dot(e.position.x, e.position.z, e.isElite || e.miniBoss ? 4 : 2.6, e.isElite || e.miniBoss ? '#ff9a30' : '#e03a30');
     }
     for (const s of g.shadows.active) dot(s.position.x, s.position.z, 2.5, '#9a7cff');
+    // diğer oyuncular (parti üyeleri yeşil ve büyük)
+    if (g.online) {
+      const party = g.online.coop.party;
+      for (const r of g.online.remotes.map.values()) {
+        const mate = party && party.members.some((m) => m.sid === r.sid);
+        dot(r.position.x, r.position.z, mate ? 4.5 : 3, mate ? '#5affb0' : '#8ab4ff');
+      }
+    }
     if (g.shadows.pending) dot(g.shadows.pending.pos.x, g.shadows.pending.pos.z, 5, '#b49bff', 'diamond');
     ctx.restore();
     // oyuncu oku

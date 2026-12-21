@@ -313,7 +313,7 @@ export class SkillSystem {
         tick = 0.16;
         for (const e of g.combat.enemiesInArc(p.position, p.facing, range, arc)) {
           const dmg = g.combat.rollPlayerDamage({ atk: cur.scale.atk * 0.35, mag: cur.scale.mag * 0.5 });
-          g.combat.hitEnemy(e, dmg, { color: 0xff3a3a, knockback: 1.5, knockDir: dir, stagger: 0.3, source: 'player' });
+          g.combat.hitEnemy(e, dmg, { color: 0xff3a3a, knockback: 1.5, knockDir: dir, stagger: 0.3, source: 'player', noMiss: true });
           e.applyBurn && e.applyBurn(g.stats.derived.magic * 0.15, 2);
         }
       }

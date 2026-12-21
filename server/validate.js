@@ -5,14 +5,14 @@
 //  - zaman bütçeleri: XP, altın ve efsanevi/mitik eşya artışı, SUNUCUNUN ölçtüğü gerçek
 //    süreye bağlı kovalardan (token bucket) düşülür. İstemci saati/oyun süresi kullanılmaz.
 // PvP değerleri (can, hasar, ödüller) ise tamamen sunucuda hesaplanır.
-import { PROGRESSION, SKILLS, SKILL_ORDER, EQUIP_SLOTS, RARITY_INDEX, MATERIALS, CONSUMABLES, ITEM_BASES, BASE_STATS, ZONE_ORDER } from '../src/config.js';
-import { totalXp, maxItemStat } from '../src/shared/rules.js';
-
-const STAT_KEYS = ['str', 'vit', 'agi', 'int'];
+import { PROGRESSION, SKILLS, SKILL_ORDER, EQUIP_SLOTS, RARITY_INDEX, MATERIALS, CONSUMABLES, ITEM_BASES, BASE_STATS, STAT_KEYS, ZONE_ORDER } from '../src/config.js';
+import { maxItemStat, xpUnitsBetween, STAT_VERSION } from '../src/shared/rules.js';
 const ITEM_STAT_KEYS = new Set(['atk', 'def', 'hp', 'mp', 'str', 'vit', 'agi', 'int', 'crit', 'critDmg', 'speed', 'lifesteal']);
 
 export const BUDGET = {
-  xp: { rate: 45, cap: 45000 }, // XP/sn, en fazla birikim (boss + görev ödülü sığar)
+  // XP, seviyeden bağımsız ölçülsün diye "standart canavar" biriminde (PROGRESSION.xpUnit):
+  // sn başına 2 birim; birikim üst sınırı o seviyedeki ~3.2 seviyelik XP (boss + görev + pay)
+  xp: { rate: 2, cap: 60, capLevels: 3.2 },
   gold: { rate: 30, cap: 15000 },
   rare: { rate: 1 / 180, cap: 6 }, // 3 dakikada 1 efsanevi/mitik eşya
 };
@@ -21,10 +21,12 @@ export function freshBudgets(now = Date.now()) {
   return { xp: BUDGET.xp.cap, gold: BUDGET.gold.cap, rare: BUDGET.rare.cap, t: now };
 }
 
-function refill(b, now) {
+const xpCap = (L) => Math.max(BUDGET.xp.cap, BUDGET.xp.capLevels * PROGRESSION.killsPerLevel(L));
+
+export function refill(b, now, L = 1) {
   const dt = Math.max(0, (now - (b.t || now)) / 1000);
   return {
-    xp: Math.min(BUDGET.xp.cap, (b.xp ?? 0) + dt * BUDGET.xp.rate),
+    xp: Math.min(xpCap(L), (b.xp ?? 0) + dt * BUDGET.xp.rate),
     gold: Math.min(BUDGET.gold.cap, (b.gold ?? 0) + dt * BUDGET.gold.rate),
     rare: Math.min(BUDGET.rare.cap, (b.rare ?? 0) + dt * BUDGET.rare.rate),
     t: now,
@@ -70,6 +72,8 @@ export function validateCharacter(prev, next, budgets, now = Date.now()) {
   if (!isInt(L) || L < 1 || L > PROGRESSION.maxLevel) return { ok: false, reason: 'seviye' };
   if (!isInt(next.xp) || next.xp < 0 || next.xp >= PROGRESSION.xpToNext(L) + 1) return { ok: false, reason: 'XP' };
   if (!isInt(next.gold) || next.gold < 0 || next.gold > 1e9) return { ok: false, reason: 'altın' };
+  // sunucu ödül sürümü: istemci son sunucu ödülünü (gv) henüz almadıysa bu kayıt eskidir
+  if ((Number(next.gv) || 0) < (prev.gv || 0)) return { ok: false, stale: true, reason: 'güncel olmayan kayıt' };
   // özellik puanları
   const st = next.stats || {};
   let sum = 0;
@@ -102,9 +106,9 @@ export function validateCharacter(prev, next, budgets, now = Date.now()) {
     const e = validItem(it, L); if (e) return { ok: false, reason: e };
   }
   // zaman bütçeleri (sunucu saatine göre)
-  const b = refill(budgets || freshBudgets(now), now);
-  const dXp = totalXp(L, next.xp) - totalXp(prev.level, prev.xp);
-  if (dXp < 0) return { ok: false, reason: 'XP azalamaz' };
+  const b = refill(budgets || freshBudgets(now), now, prev.level);
+  if (L < prev.level || (L === prev.level && next.xp < prev.xp)) return { ok: false, reason: 'XP azalamaz' };
+  const dXp = xpUnitsBetween(prev.level, prev.xp, L, next.xp);
   if (dXp > b.xp + 1) return { ok: false, reason: 'XP artışı çok hızlı' };
   const dGold = next.gold - prev.gold;
   if (dGold > b.gold + 1) return { ok: false, reason: 'altın artışı çok hızlı' };
@@ -117,8 +121,10 @@ export function validateCharacter(prev, next, budgets, now = Date.now()) {
   // yalnızca bilinen alanları sakla
   const character = {
     version: 1,
+    statVer: STAT_VERSION,
+    gv: prev.gv || 0,
     level: L, xp: next.xp, gold: next.gold,
-    stats: { str: st.str, vit: st.vit, agi: st.agi, int: st.int },
+    stats: Object.fromEntries(STAT_KEYS.map((k) => [k, st[k]])),
     statPoints: next.statPoints, skillPoints: next.skillPoints,
     skills: Object.fromEntries(SKILL_ORDER.map((id) => [id, sk[id] ?? 0])),
     slots: Array.isArray(next.slots) ? next.slots.slice(0, 3).map((x) => (SKILL_ORDER.includes(x) ? x : null)) : [null, null, null],

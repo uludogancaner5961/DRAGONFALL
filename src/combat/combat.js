@@ -2,6 +2,7 @@
 // vuruş duraklaması (hit-stop), geri itme, zehir.
 import * as THREE from 'three';
 import { rand, wrapAngle } from '../core/utils.js';
+import { missChance } from '../shared/rules.js';
 
 const _v = new THREE.Vector3();
 
@@ -17,7 +18,8 @@ export class Combat {
     base *= rand(0.92, 1.08);
     const crit = Math.random() < s.critChance + critBonus;
     if (crit) base *= s.critDamage;
-    return { amount: Math.max(1, Math.round(base)), crit };
+    // katsayılar: ortak oyunda sunucu hasarı bunlardan kendisi hesaplar
+    return { amount: Math.max(1, Math.round(base)), crit, atk, mag, critBonus };
   }
 
   /** Savunma sonrası hasar */
@@ -35,8 +37,15 @@ export class Combat {
     if (!enemy || enemy.dead) return 0;
     if (enemy.isRemote) return 0; // diğer oyunculara hasarı YALNIZCA sunucu hesaplar
     const g = this.game;
-    const final = this.mitigate(dmg.amount, enemy.def || 0);
     const hitPos = opts.pos || _v.copy(enemy.position).setY(enemy.position.y + enemy.height * 0.6);
+    if (enemy.netId && g.coop) { g.coop.hit(enemy, dmg, opts, hitPos.clone()); return 0; } // ortak canavar: hasar sunucuda
+    // DEX isabeti düşmanın kaçınmasına karşı (gölge askerleri ve süreli hasar ıskalamaz)
+    if (opts.source !== 'shadow' && !opts.noMiss && Math.random() < missChance(g.stats.derived.accuracy, enemy.evasion)) {
+      g.ui.floating.spawn('ISKA', hitPos, 'dodge');
+      g.audio.play('swing', { volume: 0.35, pitch: 1.3 });
+      return 0;
+    }
+    const final = this.mitigate(dmg.amount, enemy.def || 0);
     enemy.takeDamage(final, { ...opts, crit: dmg.crit });
     // Efektler
     const col = opts.color ?? (dmg.crit ? 0xffb040 : 0xffe0b0);
@@ -63,7 +72,10 @@ export class Combat {
       p.onPerfectDodge && p.onPerfectDodge(source);
       return false;
     }
-    const final = this.mitigate(amount, this.game.stats.derived.defense);
+    const d = this.game.stats.derived;
+    const coop = this.game.coop;
+    if (coop) { amount *= coop.incomingMult(); coop.onHurt(); }
+    const final = Math.max(1, Math.round(this.mitigate(amount, d.defense) * (1 - (d.damageReduction || 0))));
     p.takeDamage(final, { source, ...opts });
     return true;
   }

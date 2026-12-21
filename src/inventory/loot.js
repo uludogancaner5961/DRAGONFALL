@@ -1,9 +1,9 @@
 // Dünyadaki ganimetler: altın, malzeme, iksir ve ekipman düşmeleri.
 // Nadirliğe göre renkli ışık sütunu; oyuncu yaklaşınca otomatik toplanır.
 import * as THREE from 'three';
-import { ENEMY_TYPES, RARITIES, RARITY_INDEX, MATERIALS } from '../config.js';
-import { generateItem, makeMaterial, makeConsumable, rollRarity } from './items.js';
-import { rand, randInt, chance } from '../core/utils.js';
+import { RARITIES, RARITY_INDEX, MATERIALS } from '../config.js';
+import { rollEnemyLoot, rollChest } from './lootRoll.js';
+import { rand } from '../core/utils.js';
 
 export class Loot {
   constructor(game) {
@@ -29,34 +29,16 @@ export class Loot {
     const g = this.game;
     const pos = e.position.clone();
     pos.y = g.physics.groundHeight(pos.x, pos.z);
-    const gold = Math.round(rand(e.goldRange[0], e.goldRange[1]));
-    if (gold > 0) this.spawn(pos, { gold });
-    const T = ENEMY_TYPES[e.type];
-    if (T && T.loot) {
-      for (const [mat, p] of T.loot) if (chance(p * (e.isElite ? 2 : 1))) this.spawn(pos, makeMaterial(mat, e.isElite ? randInt(2, 3) : 1));
-    }
-    if (chance(e.isBoss ? 1 : e.isElite ? 0.4 : 0.07)) this.spawn(pos, makeConsumable(chance(0.6) ? 'hp_potion' : 'mp_potion', e.isBoss ? 3 : 1));
-    const ilvl = e.level || 1;
+    const d = g.stats.derived;
     const tierBonus = g.zoneId === 'dungeon' ? (g.state.dungeonTier - 1) * 0.3 : 0;
-    if (e.isBoss) {
-      const n = e.bossId === 'astragon' ? 5 : e.bossId === 'vyrax' ? 4 : 3;
-      const minR = e.bossId === 'astragon' ? 'legendary' : e.bossId === 'vyrax' ? 'epic' : 'rare';
-      for (let i = 0; i < n; i++) this.spawn(pos, generateItem(null, ilvl, rollRarity(2 + tierBonus, minR)));
-      if (e.bossId === 'vyrax' || e.bossId === 'astragon') this.spawn(pos, makeMaterial('dragon_scale', 5));
-      this.spawn(pos, makeMaterial('shadow_essence', e.bossId === 'astragon' ? 10 : 4));
-    } else if (chance(e.isElite ? 0.65 : 0.11 + tierBonus * 0.05)) {
-      this.spawn(pos, generateItem(null, ilvl, rollRarity((e.isElite ? 1 : 0) + tierBonus)));
-    }
+    for (const it of rollEnemyLoot(e, { luck: d.lootBonus || 0, goldBonus: d.goldBonus || 0, tierBonus })) this.spawn(pos, it);
   }
 
   /** Sandık içeriği */
   dropChest(pos, level, quality = 1) {
-    this.spawn(pos, { gold: Math.round(rand(20, 40) * (1 + level * 0.3) * quality) });
-    const n = quality > 1.5 ? 3 : 2;
-    for (let i = 0; i < n; i++) this.spawn(pos, generateItem(null, level, rollRarity(quality, quality > 1.5 ? 'rare' : 'uncommon')));
-    if (chance(0.6)) this.spawn(pos, makeConsumable('hp_potion', randInt(1, 2)));
-    if (chance(0.4)) this.spawn(pos, makeMaterial('shadow_essence', 1));
+    for (const it of rollChest(level, quality, this.game.stats.derived.lootBonus || 0)) this.spawn(pos, it);
   }
+
 
   spawn(pos, item) {
     const g = this.game;

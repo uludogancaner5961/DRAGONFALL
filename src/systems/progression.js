@@ -1,10 +1,11 @@
 // Karakter ilerlemesi: XP, seviye, özellik puanları, türetilmiş istatistikler.
-import { PROGRESSION, BASE_STATS, SKILLS, SKILL_ORDER } from '../config.js';
-import { computeDerived, gearTotals } from '../shared/rules.js';
+import { PROGRESSION, BASE_STATS, STAT_KEYS, BUILDS, SKILLS, SKILL_ORDER } from '../config.js';
+import { computeDerived, gearTotals, STAT_VERSION } from '../shared/rules.js';
 
 export function createNewState() {
   return {
     version: 1,
+    statVer: STAT_VERSION,
     name: 'Gölge Avcısı',
     level: 1,
     xp: 0,
@@ -69,6 +70,7 @@ export class Stats {
         if (SKILLS[id].unlock === s.level) this.game.events.emit('skillUnlockable', id);
       }
     }
+    if (s.level >= PROGRESSION.maxLevel) s.xp = 0;
     if (levels > 0) {
       this.recompute();
       this.game.events.emit('levelUp', s.level, levels);
@@ -78,10 +80,29 @@ export class Stats {
 
   allocate(stat, n = 1) {
     const s = this.state;
+    if (!STAT_KEYS.includes(stat)) return false;
     n = Math.min(n, s.statPoints);
     if (n <= 0) return false;
     s.stats[stat] += n;
     s.statPoints -= n;
+    this.recompute();
+    return true;
+  }
+
+  /** Hazır yapı: dağıtılmamış TÜM puanları yapının ağırlıklarına göre dağıtır (en büyük kalan yöntemi) */
+  applyBuild(id) {
+    const s = this.state;
+    const b = BUILDS[id];
+    if (!b || s.statPoints <= 0) return false;
+    const n = s.statPoints;
+    const tw = Object.values(b.w).reduce((a, x) => a + x, 0);
+    const share = Object.entries(b.w).map(([k, w]) => ({ k, exact: (n * w) / tw }));
+    for (const x of share) x.n = Math.floor(x.exact);
+    let left = n - share.reduce((a, x) => a + x.n, 0);
+    share.sort((a, c) => (c.exact - c.n) - (a.exact - a.n));
+    for (let i = 0; left > 0; i = (i + 1) % share.length, left--) share[i].n++;
+    for (const x of share) s.stats[x.k] += x.n;
+    s.statPoints = 0;
     this.recompute();
     return true;
   }

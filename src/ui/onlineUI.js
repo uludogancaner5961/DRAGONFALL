@@ -3,6 +3,7 @@
 // bölge göstergesi, öldürme akışı, yeniden doğma sayacı.
 import { NetClient } from '../net/net.js';
 import { Online } from '../net/online.js';
+import { PartyUI } from './partyUI.js';
 import { RARITIES, RARITY_INDEX, SLOT_NAMES, CONSUMABLES } from '../config.js';
 import { VENDORS, gearPrice, TITLES, COSMETICS, LOBBY } from '../shared/rules.js';
 import { formatNum } from '../core/utils.js';
@@ -15,7 +16,7 @@ const STATUS = {
   city: ['Şehirde', '#8ad07a'], field: ['Şehir dışında', '#c8c0a8'], pvp: ['Serbest PvP', '#ff6a5a'],
   duel: ['Düelloda', '#ffb04a'], dead: ['Düştü', '#a05050'], away: ['Macerada', '#a88aff'],
 };
-const ONLINE_TABS = [['players', 'Oyuncular'], ['leaderboard', 'Sıralama'], ['pvpstats', 'PvP Karnem']];
+const ONLINE_TABS = [['party', 'Parti'], ['friends', 'Arkadaşlar'], ['players', 'Oyuncular'], ['leaderboard', 'Sıralama'], ['pvpstats', 'PvP Karnem']];
 const LB_SORTS = [['wins', 'Galibiyet'], ['points', 'PvP Puanı'], ['level', 'Seviye'], ['winrate', 'Kazanma Oranı']];
 const REASON = { ko: 'Nakavt', time: 'Süre doldu (kalan cana göre)', disconnect: 'Rakip bağlantıyı kaybetti', draw: 'Berabere' };
 
@@ -29,6 +30,7 @@ export class OnlineUI {
     this.lbSort = 'wins';
     this.invites = new Map();
     this.buildDom();
+    this.party = new PartyUI(this);
     this.bindKeys();
     this.hookPanels();
     // e-posta onay bağlantısından dönüldüyse oturumu yakala
@@ -58,7 +60,7 @@ export class OnlineUI {
       <div id="mp-respawn" class="hidden"><div class="rs-title">ALT EDİLDİN</div><div class="rs-by"></div><div class="rs-count"></div></div>
       <div id="mp-invites"></div>
       <div id="mp-countdown" class="hidden"><div class="cd-vs"></div><div class="cd-num"></div></div>
-      <div id="mp-mobile"><button data-mp="chat">💬</button><button data-mp="players">👥</button><button data-mp="lb">🏆</button></div>`;
+      <div id="mp-mobile"><button data-mp="chat">💬</button><button data-mp="party">⚔</button><button data-mp="players">👥</button><button data-mp="lb">🏆</button></div>`;
     hud.appendChild(root);
     this.root = root;
     this.el = {
@@ -84,6 +86,7 @@ export class OnlineUI {
       if (!b) return;
       if (b.dataset.mp === 'chat') inp.focus();
       else if (b.dataset.mp === 'players') this.game.ui.openPanel('players');
+      else if (b.dataset.mp === 'party') this.game.ui.openPanel('party');
       else this.openLeaderboard();
     });
     this.el.invites.addEventListener('click', (e) => {
@@ -105,12 +108,16 @@ export class OnlineUI {
       } else if (e.code === 'KeyL') {
         if (g.ui.panels.current === 'leaderboard') g.ui.panels.close();
         else this.openLeaderboard();
+      } else if (e.code === 'KeyO') {
+        if (g.ui.panels.current === 'party') g.ui.panels.close();
+        else g.ui.openPanel('party');
       } else if (e.code === 'KeyP') {
         if (g.ui.panels.current === 'players') g.ui.panels.close();
         else g.ui.openPanel('players');
       } else if (e.code === 'KeyY' || e.code === 'KeyN') {
         const first = [...this.invites.keys()][0];
         if (first != null) this.respondInvite(first, e.code === 'KeyY');
+        else { const pf = [...this.party.invites.keys()][0]; if (pf) this.party.respond(pf, e.code === 'KeyY'); }
       }
     });
   }
@@ -122,7 +129,9 @@ export class OnlineUI {
     P.render_leaderboard = () => this.renderLeaderboard();
     P.render_pvpstats = () => this.renderPvpStats();
     P.render_vendor = () => this.renderVendor();
-    P.custom = (b) => this.onPanelClick(b);
+    P.render_party = () => this.party.renderParty();
+    P.render_friends = () => this.party.renderFriends();
+    P.custom = (b) => this.party.onClick(b) || this.onPanelClick(b);
   }
 
   toast(msg, type, life) {
@@ -292,8 +301,12 @@ export class OnlineUI {
     this.chatMessage({ sys: 1, text: 'Kızıl Kale Şehri\'ne hoş geldin! Güney kapısının dışındaki arenada serbest PvP var. Bir oyuncuya yaklaşıp F ile profiline bakabilir, düello daveti gönderebilirsin.' });
   }
 
+  partyChanged() { this.party.changed(); }
+
   onStop(reason) {
     this.online = null;
+    this.party.friends = [];
+    this.party.renderFrames();
     this.invites.clear();
     this.el.invites.innerHTML = '';
     this.root.classList.add('hidden');
@@ -382,12 +395,12 @@ export class OnlineUI {
   chatMessage(m) {
     const div = document.createElement('div');
     if (m.sys) {
-      div.className = 'cm sys';
-      div.textContent = m.text;
+      div.className = 'cm sys' + (m.p ? ' p' : '');
+      div.textContent = (m.p ? '[Parti] ' : '') + m.text;
     } else {
-      div.className = 'cm' + (m.w ? ' w' : '');
+      div.className = 'cm' + (m.w ? ' w' : '') + (m.p ? ' p' : '');
       const who = `<b data-sid="${m.sid}" title="${esc(m.title || '')}">${esc(m.from)}</b><span class="lv">${m.lvl ? ' Sv' + m.lvl : ''}</span>`;
-      div.innerHTML = m.w ? `<span class="tag">[Fısıltı]</span> ${who} → ${esc(m.to)}: ${esc(m.text)}` : `${who}: ${esc(m.text)}`;
+      div.innerHTML = m.w ? `<span class="tag">[Fısıltı]</span> ${who} → ${esc(m.to)}: ${esc(m.text)}` : `${m.p ? '<span class="tag">[Parti]</span> ' : ''}${who}: ${esc(m.text)}`;
     }
     const log = this.el.log;
     log.appendChild(div);

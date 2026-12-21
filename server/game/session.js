@@ -32,6 +32,14 @@ export class Session {
     this.chatTimes = [];
     this.actTimes = [];
     this.disconnectedAt = 0;
+    // parti / ortak PvE
+    this.partyId = null;
+    this.role = null;
+    this.zone = null; // istemcinin bulunduğu bölge (parti çerçeveleri, ışınlanma)
+    this.inst = null;
+    this.hud = null; // istemcinin bildirdiği PvE can/mana (yalnızca parti çerçevesi için)
+    this.lastActiveAt = Date.now();
+    this.lastCombatAt = 0;
     this.status = 'city';
     this.recompute(true);
   }
@@ -73,6 +81,7 @@ export class Session {
   computeStatus() {
     if (!this.room) return 'away';
     if (this.room.startsWith('duel:')) return 'duel';
+    if (this.room.startsWith('pve:') || this.room.startsWith('dng:')) return 'away';
     if (this.dead) return 'dead';
     if (inFreePvp(this.x, this.z)) return 'pvp';
     if (inCity(this.x, this.z)) return 'city';

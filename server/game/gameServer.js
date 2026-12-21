@@ -7,10 +7,15 @@
 import { Session } from './session.js';
 import { PVP_DEFAULT } from '../store/supabaseStore.js';
 import { Combat } from './combat.js';
-import { NET, LOBBY, DUEL, PVP_REWARDS, VENDORS, VENDOR_RANGE, applyXP, eloUpdate, cosmeticsFor, inCity, gearPrice } from '../../src/shared/rules.js';
+import { NET, LOBBY, DUEL, PVP_REWARDS, VENDORS, VENDOR_RANGE, applyXP, pvpXp, eloUpdate, cosmeticsFor, inCity, gearPrice } from '../../src/shared/rules.js';
 import { CONSUMABLES } from '../../src/config.js';
 import { generateItem, makeConsumable } from '../../src/inventory/items.js';
 import { validateCharacter } from '../validate.js';
+import { PartyManager } from './party.js';
+import { PveManager } from './pve.js';
+import { ZONES, DUNGEONS } from '../../src/config.js';
+
+const isPve = (room) => !!room && (room.startsWith('pve:') || room.startsWith('dng:'));
 
 const clean = (t) => String(t || '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
 
@@ -26,16 +31,21 @@ export class GameServer {
     this.lbCache = new Map();
     this.nextDuelId = 1;
     this.nextInviteId = 1;
+    this.party = new PartyManager(this);
+    this.pve = new PveManager(this);
   }
 
   start() {
     this.tickTimer = setInterval(() => this.tick(), 1000 / NET.tickRate);
     this.slowTimer = setInterval(() => this.slowTick(), 1000);
+    this.hudTimer = setInterval(() => this.party.tickHud(), 500);
   }
 
   stop() {
     clearInterval(this.tickTimer);
     clearInterval(this.slowTimer);
+    clearInterval(this.hudTimer);
+    for (const t of this.party.kickTimers.values()) clearTimeout(t);
   }
 
   // ================================================================== Bağlantı
@@ -67,17 +77,21 @@ export class GameServer {
     if (s.room) socket.join(s.room);
     this.sendInit(s);
     this.rosterUpsert(s);
+    this.party.onConnect(s);
   }
 
   onDisconnect(s, socket) {
     if (s.socket !== socket) return; // eski soket
     s.disconnectedAt = Date.now();
+    this.pve.onDisconnect(s);
+    this.party.onDisconnect(s);
   }
 
   /** Yeniden bağlanma süresi dolan oturumu tamamen kaldır */
   removeSession(s) {
     if (s.duelId) this.endDuel(this.duels.get(s.duelId), s, 'disconnect');
     for (const [id, inv] of this.invites) if (inv.from === s || inv.to === s) this.invites.delete(id);
+    this.pve.leave(s);
     this.leaveRoom(s);
     this.sessions.delete(s.accountId);
     this.bySid.delete(s.sid);
@@ -100,6 +114,8 @@ export class GameServer {
     on('duel:respond', (m) => this.respond(s, m || {}));
     on('lobby:enter', (m) => {
       if (!s.duelId && s.room !== 'lobby') {
+        this.pve.leave(s);
+        s.zone = 'lobby';
         this.joinRoom(s, 'lobby', true);
         if (m && m.at === 'portal') { // PvE geçidinden dönüş: geçidin önünde belir
           s.x = LOBBY.advPortal[0] + (Math.random() - 0.5) * 4; s.z = LOBBY.advPortal[1] - 7; s.r = Math.PI;
@@ -108,10 +124,46 @@ export class GameServer {
       this.sendInit(s);
       this.rosterUpsert(s);
     });
-    on('lobby:leave', () => { if (!s.duelId) { this.leaveRoom(s); this.rosterUpsert(s); } });
+    on('lobby:leave', (m) => {
+      if (!s.duelId) { this.leaveRoom(s); this.rosterUpsert(s); }
+      const z = m && typeof m.zone === 'string' && ZONES[m.zone] && !ZONES[m.zone].online ? m.zone : null;
+      if (z && !s.inst) { s.zone = z; this.party.broadcastOf(s); }
+    });
     on('char:sync', (m, ack) => this.onSync(s, m, ack));
     on('shop:buy', (m, ack) => this.onShopBuy(s, m || {}, typeof ack === 'function' ? ack : () => {}));
     on('leaderboard', async (sort, ack) => { if (typeof ack === 'function') ack(await this.leaderboard(String(sort || 'wins'))); });
+    // parti / arkadaşlar (kalıcı kayıt Supabase'de; bkz. party.js)
+    const pa = (ev, fn) => socket.on(ev, async (m, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      if (!this.store) return reply({ ok: false, reason: 'Veritabanı yok' });
+      if (!this.rateOk(s, 'party', 12)) return reply({ ok: false, reason: 'Çok hızlı' });
+      try { reply(await fn(m && typeof m === 'object' ? m : {})); } catch (e) { console.error(`[parti] ${ev}:`, e.message); reply({ ok: false, reason: 'Sunucu hatası' }); }
+    });
+    pa('party:create', () => this.party.create(s));
+    pa('party:invite', (m) => this.party.invite(s, m));
+    pa('party:respond', (m) => this.party.respond(s, m));
+    pa('party:leave', () => this.party.leaveById(s.accountId));
+    pa('party:kick', (m) => this.party.kick(s, m));
+    pa('party:leader', (m) => this.party.promote(s, m));
+    pa('party:role', (m) => this.party.setRole(s, m));
+    pa('party:inspect', (m) => this.party.inspect(s, m));
+    pa('party:goto', (m) => this.party.goto(s, m));
+    pa('party:dungeon', (m) => this.startDungeon(s, m));
+    pa('fr:list', () => this.party.friends(s));
+    pa('fr:add', (m) => this.party.friendAdd(s, m));
+    pa('fr:accept', (m) => this.party.friendAccept(s, m));
+    pa('fr:remove', (m) => this.party.friendRemove(s, m));
+    // ortak PvE (bkz. pve.js)
+    on('pve:join', (m, ack) => this.pve.join(s, m || {}, typeof ack === 'function' ? ack : () => {}));
+    on('pve:leave', () => this.pve.leave(s));
+    on('pve:spawn', (list, ack) => this.pve.spawn(s, list, typeof ack === 'function' ? ack : () => {}));
+    on('pve:s', (arr) => this.pve.snap(s, arr));
+    on('pve:a', (m) => this.pve.act(s, m));
+    on('pve:w', (m) => this.pve.wake(s, m));
+    on('pve:ev', (m) => this.pve.event(s, m));
+    on('pve:h', (m) => this.pve.hit(s, m));
+    on('pve:hurt', () => this.pve.hurt(s));
+    on('pve:hud', (m) => this.pve.hud(s, m));
   }
 
   sendInit(s) {
@@ -166,7 +218,19 @@ export class GameServer {
     s.socket?.emit('me', s.meInfo());
   }
 
+  /** Basit hız sınırı (oturum başına, olay türüne göre) */
+  rateOk(s, key, perSec) {
+    const now = Date.now();
+    const r = (s.rates ||= {})[key] ||= { t: now, n: 0 };
+    if (now - r.t > 1000) { r.t = now; r.n = 0; }
+    return ++r.n <= perSec;
+  }
+
   clampPos(s, x, z) {
+    if (isPve(s.room)) {
+      const h = (ZONES[s.inst?.zone]?.size || 240) / 2;
+      return [Math.max(-h, Math.min(h, x)), Math.max(-h, Math.min(h, z))];
+    }
     if (s.room && s.room.startsWith('duel:')) {
       const d = Math.hypot(x, z), lim = DUEL.r - 0.6;
       if (d > lim) { x = (x / d) * lim; z = (z / d) * lim; }
@@ -182,6 +246,13 @@ export class GameServer {
     if (!m.slice(0, 5).every((v) => typeof v === 'number' && Number.isFinite(v))) return;
     const [x, y, z, r, a] = m;
     const now = Date.now();
+    if (isPve(s.room)) {
+      // PvE: çarpışma istemcide; konum yalnızca menzil/ödül uzaklığı için (atılma yetenekleri serbest)
+      if (Math.hypot(x - s.x, z - s.z) > 0.2 || Math.abs(r - s.r) > 0.05) s.lastActiveAt = now;
+      [s.x, s.z] = this.clampPos(s, x, z);
+      s.y = Math.max(-20, Math.min(80, y)); s.r = r; s.a = a | 0; s.lastMoveAt = now; s.dirty = true;
+      return;
+    }
     const dt = Math.max(0.03, Math.min(1.5, (now - s.lastMoveAt) / 1000));
     const dist = Math.hypot(x - s.x, z - s.z);
     const speedMax = NET.maxSpeed * Math.max(1, s.d.moveSpeed / 1.5);
@@ -208,6 +279,7 @@ export class GameServer {
     s.actTimes = s.actTimes.filter((t) => now - t < 1000);
     if (s.actTimes.length > 8) return;
     s.actTimes.push(now);
+    s.lastActiveAt = now;
     const allowed = ['attack1', 'attack2', 'attack3', 'heavy', 'dodge', 'backstep', 'cast', 'castUp', 'thrust', 'jump'];
     if (!allowed.includes(m.a)) return;
     this.toRoom(s.room, 'act', { sid: s.sid, a: m.a, d: Math.max(0.2, Math.min(3, Number(m.d) || 0.5)) }, s);
@@ -225,6 +297,8 @@ export class GameServer {
     }
     s.chatTimes.push(now);
     const base = { from: s.name, sid: s.sid, lvl: s.level, title: s.title, ts: now };
+    const pm = text.match(/^\/(p|parti)\s+(.+)$/i);
+    if (pm || (m && m.ch === 'p')) { this.party.chat(s, (pm ? pm[2] : text).slice(0, 160), base); return; }
     const wm = text.match(/^\/(w|f|fısılda)\s+(\S+)\s+(.+)$/i);
     if (wm) {
       const target = [...this.sessions.values()].find((x) => x.name.toLowerCase() === wm[2].toLowerCase());
@@ -280,11 +354,11 @@ export class GameServer {
         const before = Math.round(s.hp) + Math.round(s.mp) * 10000;
         s.mp = Math.min(s.d.maxMp, s.mp + s.d.mpRegen);
         const inDuel = s.room && s.room.startsWith('duel:');
-        if (!inDuel) {
+        if (!inDuel && !isPve(s.room)) {
           if (s.room === 'lobby' && inCity(s.x, s.z)) s.hp = Math.min(s.d.maxHp, s.hp + s.d.maxHp * 0.04);
           else if (now - s.lastHurtAt > 6000) s.hp = Math.min(s.d.maxHp, s.hp + s.d.maxHp * 0.012 + s.d.hpRegen);
         }
-        if (Math.round(s.hp) + Math.round(s.mp) * 10000 !== before) {
+        if (Math.round(s.hp) + Math.round(s.mp) * 10000 !== before && !isPve(s.room)) {
           this.sendMe(s);
           if (s.room && !inDuel) this.toRoom(s.room, 'hpu', [s.sid, Math.round(s.hp), s.d.maxHp], s);
         }
@@ -345,7 +419,7 @@ export class GameServer {
     const mult = PVP_REWARDS.killPairMult[Math.min(n, PVP_REWARDS.killPairMult.length - 1)];
     const R = PVP_REWARDS.kill;
     const reward = {
-      xp: Math.round((R.xpBase + R.xpPerLevel * vic.level) * mult),
+      xp: Math.round(pvpXp(R, killer.level, vic.level) * mult),
       gold: Math.round(R.gold * mult),
       points: Math.round(R.points * mult),
       reason: `${vic.name} alt edildi`,
@@ -363,12 +437,13 @@ export class GameServer {
     if (r.xp > 0) applyXP(s.char, r.xp);
     if (r.gold > 0) s.char.gold += r.gold;
     if (r.points) s.pvp.points = Math.max(0, s.pvp.points + r.points);
+    s.char.gv = (s.char.gv || 0) + 1;
     s.recompute();
     const c = s.char;
     s.socket?.emit('reward', {
       reason: r.reason, note: r.note || '', limited: !!r.limited, xp: r.xp || 0, goldGain: r.gold || 0, points: r.points || 0,
       total: s.pvp.points, title: s.title, levelUp: c.level > lv,
-      char: { level: c.level, xp: c.xp, gold: c.gold, statPoints: c.statPoints, skillPoints: c.skillPoints },
+      char: { level: c.level, xp: c.xp, gold: c.gold, statPoints: c.statPoints, skillPoints: c.skillPoints, gv: c.gv },
     });
     this.rosterUpsert(s);
     if (s.level > lv && s.room) this.toRoom(s.room, 'pu', s.publicInfo(), s);
@@ -403,6 +478,32 @@ export class GameServer {
     await Promise.all([...this.sessions.values()].map((s) => this.persist(s)));
   }
 
+  /** Parti lideri zindan başlatır: eski çalıştırma sıfırlanır, çevrimiçi üyeler ışınlanır */
+  startDungeon(s, { id } = {}) {
+    const p = this.party.partyOf(s);
+    if (!p) return { ok: false, reason: 'Partide değilsin.' };
+    if (p.leader !== s.accountId) return { ok: false, reason: 'Zindanı parti lideri başlatır.' };
+    const D = DUNGEONS[id];
+    if (!D) return { ok: false, reason: 'Geçersiz zindan.' };
+    if (s.level < D.level - 5) return { ok: false, reason: `${D.name} için en az Sv ${D.level - 5} olmalısın.` };
+    if (s.duelId) return { ok: false, reason: 'Düellodayken olmaz.' };
+    const key = `dng:${p.id}:${id}`;
+    const old = this.pve.instances.get(key);
+    if (old) {
+      for (const m of old.members) { m.inst = null; if (m.room === key) this.leaveRoom(m); }
+      this.pve.instances.delete(key);
+    }
+    let n = 0;
+    for (const m of p.members) {
+      const t = this.sessions.get(m.id);
+      if (!t || !this.party.online(m.id) || t.duelId) continue;
+      t.socket.emit('party:tp', { zone: 'dungeon', dungeon: id, by: s.name });
+      n++;
+    }
+    this.party.say(p.id, `${s.name} ${D.name} zindanını başlattı (${n} üye).`);
+    return { ok: true, n };
+  }
+
   // ================================================================== Karakter senkronizasyonu
   async onSync(s, m, ack) {
     const reply = typeof ack === 'function' ? ack : () => {};
@@ -411,6 +512,7 @@ export class GameServer {
     s.lastSyncAt = now;
     const prev = s.char;
     const res = validateCharacter(prev, m && m.character, s.account.budgets, now);
+    if (res.stale) return reply({ ok: false, reason: res.reason, retry: true }); // istemci sunucu ödülünü henüz işlemedi
     if (!res.ok) {
       console.warn(`[sync] ${s.name} reddedildi: ${res.reason}`);
       return reply({ ok: false, reason: res.reason, character: prev });
@@ -599,8 +701,8 @@ export class GameServer {
       const [dw, dl] = eloUpdate(winner.pvp.points, loser.pvp.points, true);
       const W = PVP_REWARDS.duelWin, Lr = PVP_REWARDS.duelLoss;
       const note = counted ? (mult < 1 ? 'Aynı rakiple sık düello: ödül azaltıldı' : '') : 'Bu rakiple son 24 saatte çok düello yaptın: sonuç sıralamaya işlenmedi';
-      results.set(winner, { xp: Math.round((W.xpBase + W.xpPerLevel * loser.level) * mult), gold: Math.round(W.gold * mult), points: Math.round(dw * mult), reason: 'Düello galibiyeti', limited: mult < 1, note });
-      results.set(loser, { xp: Math.round(Lr.xpBase * mult), gold: 0, points: Math.round(dl * mult), reason: 'Düello', limited: mult < 1, note });
+      results.set(winner, { xp: Math.round(pvpXp(W, winner.level, loser.level) * mult), gold: Math.round(W.gold * mult), points: Math.round(dw * mult), reason: 'Düello galibiyeti', limited: mult < 1, note });
+      results.set(loser, { xp: Math.round(pvpXp(Lr, loser.level, winner.level) * mult), gold: 0, points: Math.round(dl * mult), reason: 'Düello', limited: mult < 1, note });
       if (counted) {
         winner.pvp.wins++;
         loser.pvp.losses++;

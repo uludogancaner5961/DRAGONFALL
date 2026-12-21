@@ -63,6 +63,7 @@ create table if not exists public.df_profiles (
   constraint df_profiles_char_name_len   check (char_length(char_name) between 3 and 16),
   constraint df_profiles_char_name_chars check (char_name ~ '^[A-Za-z0-9_ÇĞİÖŞÜçğıöşü]+$'),
   constraint df_profiles_level_min       check (level >= 1),
+  constraint df_profiles_level_max       check (level between 1 and 100),
   constraint df_profiles_nonneg          check (xp >= 0 and gold >= 0 and pvp_points >= 0
                                                 and pvp_wins >= 0 and pvp_losses >= 0 and pvp_draws >= 0
                                                 and pvp_kills >= 0 and pvp_deaths >= 0)

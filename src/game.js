@@ -7,7 +7,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-import { ZONES, GRAPHICS_PRESETS, SHADOW_PRESETS, SKILLS, SETTINGS_VERSION, QUALITY_DEFAULTS, QUALITY_LABELS, QUALITY_ORDER } from './config.js';
+import { killXp } from './shared/rules.js';
+import { DUNGEONS, ZONES, GRAPHICS_PRESETS, SHADOW_PRESETS, SKILLS, SETTINGS_VERSION, QUALITY_DEFAULTS, QUALITY_LABELS, QUALITY_ORDER } from './config.js';
 import { EventBus } from './core/events.js';
 import { Input } from './core/input.js';
 import { AssetManager } from './core/assets.js';
@@ -219,7 +220,7 @@ export class Game {
   applySettings() {
     const s = this.settings;
     this.preset = this.computePreset();
-    if (this.scene.fog && this.zoneDef) this.scene.fog.density = this.zoneDef.atmosphere.fogDensity * this.fogFactor();
+    if (this.scene.fog && this.zoneDef) this.scene.fog.density = (this.world.atmo?.fogDensity ?? this.zoneDef.atmosphere.fogDensity) * this.fogFactor();
     this.resize();
     this.effects.setQuality(this.preset.particles, this.preset.fxLights);
     const size = SHADOW_PRESETS[s.shadows];
@@ -279,12 +280,27 @@ export class Game {
     });
   }
 
+  /** Ortak örnekteyse (bkz. net/coop.js) canavar canı ve ödüller sunucudadır */
+  get coop() {
+    const c = this.online?.coop;
+    return c && c.active ? c : null;
+  }
+
   onEnemyKilled(e, source) {
     const st = this.state;
+    if (e.netId !== undefined && e.netId !== null) {
+      // ortak canavar: XP/ganimet sunucudan (pve:reward) gelir
+      if (source !== 'remote') st.counters.kills++;
+      this.enemies.onKilled(e);
+      if (this.cameraRig.lockTarget === e) this.cameraRig.lockTarget = null;
+      if (e.extractable && !e.isBoss && e.netEligible) this.shadows.offerExtraction(e);
+      return;
+    }
     st.counters.kills++;
     if (!e.isBoss) {
-      this.stats.addXP(e.xp);
-      this.ui.floating.spawn(`+${e.xp} XP`, e.position.clone().setY(e.position.y + e.height + 0.8), 'xp');
+      const xp = killXp(e.xp, e.level || 1, st.level);
+      this.stats.addXP(xp);
+      this.ui.floating.spawn(`+${xp} XP`, e.position.clone().setY(e.position.y + e.height + 0.8), 'xp');
     }
     this.loot.dropFromEnemy(e);
     this.enemies.onKilled(e);
@@ -294,9 +310,13 @@ export class Game {
 
   onBossDefeated(b) {
     const st = this.state;
-    if (b.bossId && !st.bossesDefeated.includes(b.bossId)) st.bossesDefeated.push(b.bossId);
-    this.stats.addXP(b.xp);
-    this.ui.floating.spawn(`+${b.xp} XP`, b.position.clone().setY(b.position.y + b.height), 'xp');
+    const net = b.netId !== undefined && b.netId !== null;
+    if (b.bossId && !st.bossesDefeated.includes(b.bossId) && (!net || b.netEligible)) st.bossesDefeated.push(b.bossId);
+    if (!net) {
+      const xp = killXp(b.xp, b.level || 1, st.level);
+      this.stats.addXP(xp);
+      this.ui.floating.spawn(`+${xp} XP`, b.position.clone().setY(b.position.y + b.height), 'xp');
+    }
     this.slowMo(0.25, 2.2);
     this.cameraRig.addShake(1.2);
     this.ui.toast(`${b.name} YENİLDİ!`, 'boss', 5);
@@ -304,7 +324,7 @@ export class Game {
     this.ui.hud.bossBar(null);
     this.cameraRig.lockTarget = null;
     this.after(4, () => { this.audio.music(this.zoneDef.atmosphere.music); });
-    this.after(2.5, () => this.shadows.offerExtraction(b));
+    if (!net || b.netEligible) this.after(2.5, () => this.shadows.offerExtraction(b));
     if (b.bossId === 'morvath' && this.dungeonRun) this.dungeonRun.onBossDefeated();
     if (b.bossId === 'astragon') this.astragonEnding(b);
     this.save(true);
@@ -454,6 +474,7 @@ export class Game {
       this.traveling = false;
       const Z = ZONES[zoneId];
       if (zoneId === 'duelArena') this.ui.hud.zone(Z.name); // düelloda geri sayım ekranı kullanılır
+      else if (zoneId === 'dungeon' && DUNGEONS[this.dungeonDefId]) this.ui.zoneBanner(DUNGEONS[this.dungeonDefId].name, DUNGEONS[this.dungeonDefId].sub);
       else this.ui.zoneBanner(Z.name, Z.subtitle);
       if (!Z.online && this.state.level < Z.recLevel - 1) this.ui.toast(`Uyarı: Bu bölge için önerilen seviye ${Z.recLevel}`, 'danger', 4);
       this.save(true);
@@ -461,6 +482,7 @@ export class Game {
   }
 
   loadZone(zoneId, from, full) {
+    if (this.online) this.online.coop.onBeforeZoneLoad(zoneId);
     this.bossFight = null;
     this.ui.hud.bossBar(null);
     this.cameraRig.lockTarget = null;
@@ -479,7 +501,9 @@ export class Game {
     this.zoneId = zoneId;
     this.zoneDef = ZONES[zoneId];
     const { spawn, facing } = this.world.load(zoneId, from);
-    if (!this.zoneDef.online && !this.state.unlocked.includes(zoneId)) this.state.unlocked.push(zoneId);
+    // parti üyesine ışınlanma bölgeyi kalıcı olarak açmaz
+    if (!this.zoneDef.online && !this.state.unlocked.includes(zoneId) && !this.partyTp) this.state.unlocked.push(zoneId);
+    this.partyTp = false;
     this.player.spawn(spawn, facing);
     if (full) this.player.fullRestore();
     else this.player.hp = Math.max(this.player.hp, this.player.maxHp * 0.3);
@@ -488,7 +512,7 @@ export class Game {
     const A = this.zoneDef.atmosphere;
     this.audio.music(this.started ? A.music : 'menu');
     this.audio.ambience(A.ambience);
-    this.ui.hud.zone(this.zoneDef.name);
+    this.ui.hud.zone(zoneId === 'dungeon' && DUNGEONS[this.dungeonDefId] ? DUNGEONS[this.dungeonDefId].name : this.zoneDef.name);
     this.ui.hud.refreshQuests();
     if (this.online) this.online.onZoneLoaded(zoneId, from);
   }

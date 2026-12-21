@@ -387,7 +387,8 @@ function mountains(world, game) {
   addChest(world, game, 'm_secret2', -88, -30, 14, 1.5);
   addCrystals(world, -70, -70, 0x8ad8ff, 6, 1.3);
   // VYRAX
-  if (!game.state.bossesDefeated.includes('vyrax')) {
+  // partide boss her zaman kurulur (ortak savaş); tekrar ödülü sunucuda bekleme süresiyle sınırlı
+  if (!game.state.bossesDefeated.includes('vyrax') || game.coop) {
     const boss = new DragonBoss(game, 'vyrax', new THREE.Vector3(arena[0], 0, arena[1] - 8));
     boss.facing = 0;
     game.enemies.add(boss);
@@ -444,7 +445,7 @@ function lair(world, game) {
     world.group.add(ring);
     world.animated.push((dt, t) => { ring.material.opacity = 0.45 + Math.sin(t * 1.5 + r) * 0.25; });
   }
-  if (!game.state.bossesDefeated.includes('astragon')) {
+  if (!game.state.bossesDefeated.includes('astragon') || game.coop) {
     const boss = new DragonBoss(game, 'astragon', new THREE.Vector3(0, 0, -22));
     boss.facing = 0;
     game.enemies.add(boss);

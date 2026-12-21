@@ -80,6 +80,8 @@ export class World {
 
     // atmosfer
     const A = Z.atmosphere;
+    this.atmo = { ...A };
+    this.atmoTween = null;
     scene.fog = new THREE.FogExp2(A.fog, A.fogDensity * g.fogFactor());
     scene.background = new THREE.Color(A.fog);
     this.hemi.color.setHex(A.hemiSky);
@@ -153,6 +155,7 @@ export class World {
           return;
         }
         if (g.bossFight) { g.ui.toast('Savaş sürerken kaçamazsın!', 'warn'); return; }
+        if (pdef.to === 'dungeon') { g.ui.dungeonPicker(); return; }
         g.travel(pdef.to);
       },
     });
@@ -221,10 +224,44 @@ export class World {
     }
   }
 
+  /** Atmosferi birkaç saniyede yumuşakça değiştir (boss aşamaları için) */
+  shiftAtmosphere(over, dur = 3) {
+    this.atmoTween = { from: { ...this.atmo }, to: { ...this.atmo, ...over }, t: 0, dur };
+  }
+
+  updateAtmosphere(dt) {
+    const tw = this.atmoTween;
+    if (!tw) return;
+    tw.t += dt;
+    const k = Math.min(1, tw.t / tw.dur);
+    const A = { ...tw.to };
+    const ca = new THREE.Color(), cb = new THREE.Color();
+    for (const key of ['fog', 'skyTop', 'skyHorizon', 'sun', 'hemiSky', 'hemiGround', 'cloudColor']) {
+      A[key] = ca.setHex(tw.from[key]).lerp(cb.setHex(tw.to[key]), k).getHex();
+    }
+    for (const key of ['fogDensity', 'sunIntensity', 'hemiIntensity', 'stars', 'clouds', 'exposure']) {
+      A[key] = (tw.from[key] ?? 1) + ((tw.to[key] ?? 1) - (tw.from[key] ?? 1)) * k;
+    }
+    const g = this.game;
+    const scene = g.scene;
+    if (scene.fog) { scene.fog.color.setHex(A.fog); scene.fog.density = A.fogDensity * g.fogFactor(); }
+    scene.background && scene.background.setHex(A.fog);
+    this.hemi.color.setHex(A.hemiSky);
+    this.hemi.groundColor.setHex(A.hemiGround);
+    this.hemi.intensity = A.hemiIntensity;
+    this.sun.color.setHex(A.sun);
+    this.sun.intensity = A.sunIntensity;
+    this.sky.apply(A);
+    g.renderer.toneMappingExposure = A.exposure || 1;
+    this.atmo = A;
+    if (k >= 1) this.atmoTween = null;
+  }
+
   update(dt) {
     const g = this.game;
     this.time += dt;
     windUniform.value = this.time;
+    this.updateAtmosphere(dt);
     const cam = g.camera.position;
     this.sky.update(dt, g.camera, () => {
       g.effects.flash(_v.set(cam.x + rand(-40, 40), cam.y + 50, cam.z + rand(-40, 40)), 0xb0a0ff, 120, 0.3, 200);

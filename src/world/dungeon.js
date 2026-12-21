@@ -5,6 +5,8 @@ import { addPillar, addTorch, mats, meshOf } from './props.js';
 import { stoneTileTextures } from '../core/textures.js';
 import { MorvathBoss } from '../bosses/morvath.js';
 import { rand, pick } from '../core/utils.js';
+import { dungeonXp } from '../shared/rules.js';
+import { DUNGEONS } from '../config.js';
 
 const WALL_H = 8;
 
@@ -124,32 +126,50 @@ export class DungeonRun {
     this.game = game;
     this.world = world;
     this.o = o;
+    this.id = DUNGEONS[game.dungeonDefId] ? game.dungeonDefId : 'crypt';
+    this.D = DUNGEONS[this.id];
     this.tier = game.state.dungeonTier;
-    this.level = 3 + this.tier * 2;
+    this.level = this.D.level;
     this.state = 'waiting';
     this.wave = 0;
     this.waveEnemies = [];
     this.kills = 0;
     this.startT = game.state.counters.playtime;
-    const t = this.tier;
-    const basic = t <= 1 ? ['goblin', 'skeleton', 'goblin'] : t === 2 ? ['skeleton', 'spider', 'goblin'] : ['skeleton', 'orc', 'shadowKnight'];
-    this.waves = [
-      { count: 5 + t, types: basic, elites: 0 },
-      { count: 6 + t, types: [...basic, 'spider'], elites: 1 },
-      { count: 7 + t, types: t >= 2 ? ['orc', 'skeleton', 'shadowKnight'] : ['skeleton', 'spider', 'orc'], elites: 1 + Math.floor(t / 2) },
-    ];
+    const D = this.D;
+    // dalgalar zindan tanımından (bkz. config DUNGEONS); son dalgada mini boss
+    this.waves = D.waves.map((types, i) => ({ count: Math.round((5 + i + Math.min(3, this.tier)) * D.count), types, elites: Math.min(4, i + D.elites - (i === 0 ? 1 : 0)), mini: i === D.waves.length - 1 }));
     this.boss = null;
+    if (D.theme) world.shiftAtmosphere(D.theme, 0.05);
+  }
+
+  get coop() { return this.game.coop; }
+  /** Tetikleyiciler: yerel oyuncu ya da (host'ta) aynı örnekteki herhangi bir parti üyesi */
+  anyone(fn) {
+    const g = this.game;
+    if (fn(g.player.position)) return true;
+    if (!this.coop) return false;
+    for (const r of g.online.remotes.map.values()) if (fn(r.position)) return true;
+    return false;
   }
 
   update(dt) {
     const g = this.game;
     const p = g.player;
     if (!p) return;
-    if (this.state === 'waiting' && p.position.z < 21) {
+    const c = this.coop;
+    if (c && c.isHost !== true) {
+      // kukla taraf: akışı host yönetir (applyNet); yalnızca hedef yazısı
+      if (this.state === 'wave') {
+        const alive = g.enemies.list.filter((e) => !e.dead && !e.isBoss).length;
+        g.ui.setObjective(`Dalga ${this.wave}/${this.waves.length} — kalan düşman: ${alive}`);
+      }
+      return;
+    }
+    if (this.state === 'waiting' && this.anyone((q) => q.z < 21)) {
       this.startT = g.state.counters.playtime;
       this.nextWave();
     } else if (this.state === 'wave') {
-      const alive = this.waveEnemies.filter((e) => !e.dead).length;
+      const alive = this.waveEnemies.filter((e) => !e.dead && !e.removed).length;
       g.ui.setObjective(`Dalga ${this.wave}/${this.waves.length} — kalan düşman: ${alive}`);
       if (alive === 0) {
         if (this.wave < this.waves.length) {
@@ -159,15 +179,17 @@ export class DungeonRun {
           g.audio.play('quest');
         } else {
           this.openGate();
+          c?.dungeonEvent({ e: 'gate' });
         }
       }
     } else if (this.state === 'pause') {
       this.pauseT -= dt;
       if (this.pauseT <= 0) this.nextWave();
-    } else if (this.state === 'gateOpen' && p.position.z < -36) {
+    } else if (this.state === 'gateOpen' && this.anyone((q) => q.z < -36)) {
       this.state = 'boss';
       g.ui.setObjective('');
-      this.boss = new MorvathBoss(g, new THREE.Vector3(0, 0, -62), this.level + 2);
+      c?.dungeonEvent({ e: 'boss' });
+      this.boss = new MorvathBoss(g, new THREE.Vector3(0, 0, -62), this.level + 2, this.D.boss);
       this.boss.facing = 0;
       g.enemies.add(this.boss);
       g.startBossFight(this.boss);
@@ -179,18 +201,22 @@ export class DungeonRun {
     const w = this.waves[this.wave];
     this.wave++;
     this.state = 'wave';
-    g.ui.bossPhase(`DALGA ${this.wave}`);
-    g.audio.play('roar', { pitch: 1.4, volume: 0.5 });
+    this.coop?.dungeonEvent({ e: 'wave', n: this.wave });
+    this.banner();
     this.waveEnemies = [];
-    for (let i = 0; i < w.count; i++) {
+    const total = w.count + (w.mini ? 1 : 0);
+    for (let i = 0; i < total; i++) {
       const [x, z] = this.o.circles[i % this.o.circles.length];
       const pos = new THREE.Vector3(x + rand(-1, 1), 0, z + rand(-1, 1));
-      const elite = i < w.elites;
+      const mini = w.mini && i === total - 1;
+      const elite = mini || i < w.elites;
       g.after(i * 0.25, () => {
-        g.effects.pillar(pos.clone(), 0x8a2aff, 1.4, 6, 0.9);
+        g.effects.pillar(pos.clone(), mini ? 0xff7a20 : 0x8a2aff, mini ? 2.2 : 1.4, 6, 0.9);
         g.effects.darkSmoke(pos.clone(), 8, 1);
-        const e = g.enemies.spawn(pick(w.types), pos, { level: this.level + (elite ? 1 : 0), elite, force: true });
+        const type = mini ? this.D.mini.type : pick(w.types);
+        const e = g.enemies.spawn(type, pos, { level: this.level + (elite ? 1 : 0), elite, force: true, mini, named: mini ? this.D.mini.name : null });
         if (e) {
+          if (mini) { e.maxHp = e.hp = e.maxHp * 3; e.addEliteAura?.(); g.ui.bossPhase(`MİNİ BOSS: ${this.D.mini.name}`); }
           e.target = g.player;
           e.setState('chase');
           e.noRespawn = true;
@@ -200,14 +226,36 @@ export class DungeonRun {
     }
     // hepsi doğana kadar dalga bitmiş sayılmasın
     this.state = 'spawning';
-    g.after(w.count * 0.25 + 0.2, () => { this.state = 'wave'; });
+    g.after(total * 0.25 + 0.6, () => { this.state = 'wave'; });
+  }
+
+  banner() {
+    this.game.ui.bossPhase(`DALGA ${this.wave}`);
+    this.game.audio.play('roar', { pitch: 1.4, volume: 0.5 });
+  }
+
+  /** Ortak zindan: host'un (sunucu üzerinden) bildirdiği akış */
+  applyNet(m, late = false) {
+    const g = this.game;
+    if (m.e === 'wave') {
+      this.wave = m.n;
+      this.state = 'wave';
+      if (!late) this.banner();
+      if (this.o.gate && this.o.gate.position.y > 0) return;
+    } else if (m.e === 'gate' || m.e === 'boss') {
+      if (this.state !== 'gateOpen' && this.state !== 'boss') { this.wave = this.waves.length; this.openGate(); }
+      if (m.e === 'boss') this.state = 'boss';
+    } else if (m.e === 'clear') {
+      this.state = 'clear';
+      g.ui.setObjective('');
+    }
   }
 
   openGate() {
     const g = this.game;
     this.state = 'gateOpen';
-    g.ui.setObjective('Kral\'ın odasına ilerle');
-    g.ui.toast('Demir kapı açıldı — Çürümüş Kral seni bekliyor…', 'boss');
+    g.ui.setObjective(`${this.D.boss.name}'ın odasına ilerle`);
+    g.ui.toast(`Demir kapı açıldı — ${this.D.boss.name} seni bekliyor…`, 'boss');
     g.audio.play('gate');
     g.physics.remove(this.o.gateCol);
     const gate = this.o.gate;
@@ -217,11 +265,14 @@ export class DungeonRun {
 
   onBossDefeated() {
     const g = this.game;
+    g.state.counters.dungeons++;
+    g.events.emit('dungeonCleared', this.tier);
+    if (this.boss && this.boss.netId != null) return; // ortak zindan: ödül sunucudan (showCoopReward)
     const secs = Math.round(g.state.counters.playtime - this.startT);
     const tier = this.tier;
     g.state.dungeonTier = Math.min(10, tier + 1);
-    g.state.counters.dungeons++;
-    g.events.emit('dungeonCleared', tier);
+    const xp = dungeonXp(this.level, tier, g.state.level);
+    g.stats.addXP(xp);
     // ödül sandığı
     g.after(3, () => {
       const pos = new THREE.Vector3(0, 0, -50);
@@ -229,14 +280,32 @@ export class DungeonRun {
       g.effects.pillar(pos.clone(), 0xffd080, 2, 12, 2);
       g.ui.showReward({
         title: 'ZİNDAN TAMAMLANDI',
-        subtitle: `Lanetli Zindan — Kademe ${tier}`,
+        subtitle: `${this.D.name} — Kademe ${tier}`,
         lines: [
           ['Süre', `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`],
           ['Kademe', `${tier} → ${tier + 1}`],
+          ['Zindan XP', `+${xp}`],
           ['Düşman Seviyesi', `${this.level}`],
-          ['Ödül', 'Kral\'ın hazinesi yere saçıldı'],
+          ['Ödül', `${this.D.boss.name}'ın hazinesi yere saçıldı`],
         ],
       });
     });
+  }
+
+  /** Ortak zindan ödülü (sunucu her üyeye ayrı verir) */
+  showCoopReward(r) {
+    const g = this.game;
+    const secs = Math.round(g.state.counters.playtime - this.startT);
+    g.after(2.5, () => g.ui.showReward({
+      title: 'ZİNDAN TAMAMLANDI',
+      subtitle: `${this.D.name} — parti (${g.online?.coop.members || 1} oyuncu)`,
+      lines: [
+        ['Süre', `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`],
+        ['Zindan XP', `+${r.xp}`],
+        ['Altın', `+${r.gold}`],
+        ['Eşyalar', (r.items || []).filter((it) => it.kind === 'equip').map((it) => it.name).join(', ') || '—'],
+        ...(r.note ? [['Not', r.note]] : []),
+      ],
+    }));
   }
 }

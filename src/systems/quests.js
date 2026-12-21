@@ -1,16 +1,17 @@
 // Görev sistemi: ana görev zinciri + köy ilan panosundan yan görevler.
 import { QUESTS, MAIN_QUEST_ORDER, ZONES } from '../config.js';
+import { questXp } from '../shared/rules.js';
 import { generateItem, makeConsumable } from '../inventory/items.js';
 
 export class QuestSystem {
   constructor(game) {
     this.game = game;
     const ev = game.events;
-    ev.on('enemyKilled', (e) => this.onKill(e));
+    ev.on('enemyKilled', (e, src) => src !== 'remote' && this.onKill(e)); // ortak oyunda hak kazanmayan öldürme sayılmaz
     ev.on('itemAdded', () => this.checkCollect());
     ev.on('chestOpened', () => this.bump('chest'));
     ev.on('dungeonCleared', () => this.bump('dungeon'));
-    ev.on('bossDefeated', (b) => this.onDefeat(b.bossId));
+    ev.on('bossDefeated', (b) => b.netEligible !== false && this.onDefeat(b.bossId));
   }
 
   get q() {
@@ -101,7 +102,8 @@ export class QuestSystem {
     const def = QUESTS[id];
     const r = def.reward || {};
     const rewards = [];
-    if (r.xp) { g.stats.addXP(r.xp); rewards.push(`${r.xp} XP`); }
+    const xp = questXp(r, g.state.level);
+    if (xp) { g.stats.addXP(xp); rewards.push(`${xp} XP`); }
     if (r.gold) { g.state.gold += r.gold; rewards.push(`${r.gold} altın`); }
     if (r.item) {
       const it = generateItem(null, Math.max(1, g.state.level), r.item);

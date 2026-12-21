@@ -9,6 +9,7 @@
 //    kurallar + zaman bütçeleriyle doğrular (bkz. server/validate.js).
 import * as THREE from 'three';
 import { RemotePlayers } from './remotePlayers.js';
+import { Coop } from './coop.js';
 import { NET, DUEL, inFreePvp, inCity } from '../shared/rules.js';
 import { SKILLS, ZONES } from '../config.js';
 
@@ -45,6 +46,7 @@ export class Online {
     this.enterAt = null;
     this.stopped = false;
     this.authFails = 0;
+    this.coop = new Coop(this);
   }
 
   // ------------------------------------------------------------------ Durum sorguları
@@ -161,7 +163,7 @@ export class Online {
     });
     on('kicked', (msg) => this.ui.kicked(msg === 'NO_PROFILE' ? 'Karakter bulunamadı.' : msg));
     on('init', (d) => this.onInit(d));
-    on('pj', (info) => { if (info.sid !== this.sid && this.room && !this.loadingZone) this.remotes.add(info); });
+    on('pj', (info) => { if (info.sid !== this.sid && (this.room || this.coop.active) && !this.loadingZone) this.remotes.add(info); });
     on('pl', (sid) => this.remotes.remove(sid));
     on('pu', (info) => { const r = this.remotes.get(info.sid); if (r) r.applyInfo(info); });
     on('s', (arr) => { if (!this.loadingZone) this.remotes.snapshot(arr, this.sid); });
@@ -208,6 +210,41 @@ export class Online {
       g.audio.play('roar', { volume: 0.5, pitch: 1.4 });
     });
     on('duel:end', (r) => this.onDuelEnd(r));
+    // parti / arkadaşlar
+    const c = this.coop;
+    on('party', (st) => { c.onParty(st); this.ui.party?.changed(); });
+    on('party:st', (rows) => this.ui.party?.onStats(rows));
+    on('party:invited', (m) => this.ui.party?.invited(m));
+    on('party:note', (t) => this.ui.toast(t, 'info', 4));
+    on('party:tp', (m) => this.teleportTo({ zone: m.zone, dungeon: m.dungeon }, `${m.by} zindanı başlattı`));
+    on('fr:changed', (t) => { if (t) this.ui.toast(t, 'info', 4); if (this.game.ui.panels.current === 'friends') { this.ui.party.friends = []; this.game.ui.panels.refresh(); } });
+    // ortak PvE
+    on('pve:spawn', (list) => { if (c.active && !this.loadingZone) for (const info of list) c.addPuppet(info); });
+    on('pve:s', (arr) => { if (c.active && !this.loadingZone) c.onSnap(arr); });
+    on('pve:a', (m) => c.active && c.onAct(m));
+    on('pve:hp', (m) => c.active && c.onHp(m));
+    on('pve:die', (m) => c.active && c.onDie(m));
+    on('pve:reward', (r) => c.onReward(r));
+    on('pve:host', (m) => c.active && c.onHost(m));
+    on('pve:wake', (m) => c.active && c.onWake(m));
+    on('pve:ev', (m) => { if (c.active) this.game.dungeonRun?.applyNet(m); });
+    on('pve:n', (n) => { c.members = n; });
+    on('pve:mx', (rows) => { for (const [id, mx] of rows) { const e = c.mobs.get(id); if (e && !e.dead) { e.hp = e.maxHp = mx; } } });
+    on('pve:left', () => { if (c.active) c.reloadZone(); });
+  }
+
+  /** Parti üyesine / zindana ışınlanma (bölge kalıcı olarak açılmaz) */
+  teleportTo(r, note) {
+    const g = this.game;
+    if (g.traveling) return;
+    if (note) this.ui.toast(note, 'boss', 3);
+    if (r.zone === 'lobby') { g.travel('lobby', true); return; }
+    if (r.dungeon) g.dungeonDefId = r.dungeon;
+    g.partyTp = true;
+    this.gotoPos = r.p || null;
+    g.ui.panels.close();
+    g.ui.closeModals?.();
+    g.travel(r.zone, false);
   }
 
   onInit(d) {
@@ -224,9 +261,13 @@ export class Online {
     this.ui.refreshSelf();
     const want = !d.room ? null : d.room.startsWith('duel:') ? 'duelArena' : 'lobby';
     const p = g.player;
+    const reconnect = this._inited;
+    this._inited = true;
     if (!want) {
       // sunucu bizi macerada sanıyor: şehirdeysek odaya geri gir (ör. sunucu yeniden başladı)
       if (g.zoneId === 'lobby' && !g.traveling) this.socket.emit('lobby:enter', { at: 'spawn' });
+      // ortak örnekteyken bağlantı koptu: bölgeyi yeniden kurup örneğe temiz katıl
+      else if (reconnect && this.coop.active && !g.traveling) this.coop.reloadZone();
       else if (g.zoneId === 'duelArena') { this.duel = null; g.travel('lobby', true); }
       return;
     }
@@ -280,10 +321,18 @@ export class Online {
     } else if (zoneId === 'duelArena') {
       if (this.pendingPlace) { this.applyPlace(this.pendingPlace); this.pendingPlace = null; }
     } else if (!Z.online) {
-      if (this.room === 'lobby') this.socket.emit('lobby:leave');
+      if (this.room === 'lobby' || !this.coop.active) this.socket.emit('lobby:leave', { zone: zoneId });
       if (!this.inDuel) this.room = null;
       this.frozen = false;
+      if (this.gotoPos) {
+        const [x, , z] = this.gotoPos;
+        const p = this.game.player;
+        p.position.set(x + 2, this.game.physics.groundHeight(x + 2, z + 2), z + 2);
+        this.game.cameraRig.snapTo(p.position, p.facing);
+      }
+      this.coop.onZoneLoaded(zoneId);
     }
+    this.gotoPos = null;
     if (this.pendingAfterTravel && this.pendingAfterTravel !== zoneId) {
       const w = this.pendingAfterTravel;
       this.pendingAfterTravel = null;
@@ -404,7 +453,7 @@ export class Online {
 
   // ------------------------------------------------------------------ Oyuncu eylemleri → sunucu
   onAction(anim, dur) {
-    if (!this.room || !this.socket) return;
+    if ((!this.room && !this.coop.active) || !this.socket) return;
     this.socket.emit('act', { a: anim, d: r2(dur) });
   }
 
@@ -414,13 +463,13 @@ export class Online {
   }
 
   onDodge(anim, dur) {
-    if (!this.room || !this.socket) return;
+    if ((!this.room && !this.coop.active) || !this.socket) return;
     this.socket.emit('dodge');
     this.socket.emit('act', { a: anim, d: r2(dur) });
   }
 
   onSkillFired(id) {
-    if (!this.room || !this.socket) return;
+    if ((!this.room && !this.coop.active) || !this.socket) return;
     const g = this.game;
     const p = g.player;
     const msg = { id, f: r2(p.facing) };
@@ -428,7 +477,7 @@ export class Online {
     const lt = g.cameraRig.lockTarget;
     if (lt && lt.isRemote) msg.target = lt.sid;
     this.socket.emit('skill', msg, (res) => {
-      if (res && !res.ok && res.reason === 'Mana yetersiz') g.ui.toast('Mana yetersiz (sunucu)', 'warn', 2);
+      if (res && !res.ok && res.reason === 'Mana yetersiz' && this.room) g.ui.toast('Mana yetersiz (sunucu)', 'warn', 2);
     });
     if (id === 'phantomDash') this.lastSent = null;
   }
@@ -522,7 +571,7 @@ export class Online {
       if (d > lim) { p.position.x *= lim / d; p.position.z *= lim / d; }
     }
     // konum gönderimi
-    if (this.room && this.connected && !this.loadingZone && !g.traveling) {
+    if ((this.room || this.coop.active) && this.connected && !this.loadingZone && !g.traveling) {
       this.sendT -= dt;
       if (this.sendT <= 0) {
         this.sendT = 1 / NET.clientSendRate;
@@ -543,6 +592,7 @@ export class Online {
     if (lt && lt.isRemote && (lt.dead || !this.remotes.map.has(lt.sid) || !this.pvpTargets().includes(lt))) g.cameraRig.lockTarget = null;
     const inPvpArea = (r) => this.inDuel || inFreePvp(r.position.x, r.position.z);
     this.remotes.update(dt, inPvpArea);
+    this.coop.update(dt);
     // otomatik kayıt
     this.syncT -= dt;
     if (this.syncT <= 0) { this.syncT = 20; this.requestSync(); }

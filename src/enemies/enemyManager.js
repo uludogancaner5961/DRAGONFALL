@@ -49,17 +49,24 @@ export class EnemyManager {
   }
 
   spawn(type, pos, opts = {}) {
+    const coop = this.game.coop;
+    // ortak örnekte yalnızca host canavar doğurur; diğerleri sunucudan gelen kuklaları kurar
+    if (coop && coop.isHost === false && !opts.puppet) return null;
     const max = this.game.preset.maxEnemies;
     if (!opts.force && this.aliveCount >= max) return null;
     const e = new Enemy(this.game, type, { ...opts, pos });
     if (opts.named) { e.named = opts.named; e.name = opts.named; }
     if (opts.id) e.uniqueId = opts.id;
+    if (opts.mini) e.miniBoss = true;
     this.list.push(e);
+    if (coop && !opts.puppet) coop.onSpawned(e);
     return e;
   }
 
   add(entity) {
     this.list.push(entity);
+    const coop = this.game.coop;
+    if (coop && !entity.puppet && entity.isBoss) coop.onSpawned(entity);
     return entity;
   }
 

@@ -3,26 +3,50 @@
 // Tüm sayısal denge değerleri burada toplanır; sistemler bu tabloları okur.
 // ============================================================================
 
-export const GAME_VERSION = '0.2.0';
+export const GAME_VERSION = '0.4.0';
 export const SAVE_KEY = 'dragonfall_save_v1';
 export const SETTINGS_KEY = 'dragonfall_settings_v1';
 export const SETTINGS_VERSION = 3;
 
 // ---------------------------------------------------------------- İlerleme
 export const PROGRESSION = {
-  statPointsPerLevel: 3,
+  statPointsPerLevel: 5,
   skillPointsPerLevel: 1,
-  maxLevel: 60,
-  xpToNext: (lvl) => Math.floor(60 * Math.pow(lvl, 1.5) + 40),
+  maxLevel: 100,
+  // Seviye L'deki "standart" bir canavarın XP'si; canavar/boss/görev XP'leri bunun katıdır
+  xpUnit: (lvl) => { const l = Math.max(1, lvl) - 1; return 10 + 6 * l + 0.12 * l * l; },
+  // Bir seviye için gereken standart canavar sayısı: Sv1 ≈ 7, Sv10 ≈ 24, Sv50 ≈ 180, Sv99 ≈ 546
+  killsPerLevel: (lvl) => 5 + 1.5 * lvl + 0.04 * lvl * lvl,
+  xpToNext: (lvl) => Math.round(PROGRESSION.xpUnit(lvl) * PROGRESSION.killsPerLevel(lvl)),
 };
 
-export const BASE_STATS = { str: 5, vit: 5, agi: 5, int: 5 };
+// Seviye aralıkları (bölge/zindan dengesi ve arayüz için)
+export const LEVEL_BANDS = [
+  { min: 1, max: 10, name: 'Acemi' }, { min: 11, max: 20, name: 'Savaşçı' }, { min: 21, max: 35, name: 'Kahraman' },
+  { min: 36, max: 50, name: 'Usta' }, { min: 51, max: 70, name: 'Efsane' }, { min: 71, max: 90, name: 'Ejderha Avcısı' },
+  { min: 91, max: 100, name: 'Kadim' },
+];
+
+export const BASE_STATS = { str: 5, vit: 5, agi: 5, int: 5, dex: 5, end: 5, luk: 5 };
+export const STAT_KEYS = Object.keys(BASE_STATS);
 
 export const STAT_INFO = {
   str: { name: 'STR', label: 'Güç', desc: 'Fiziksel saldırı gücü' },
-  vit: { name: 'VIT', label: 'Dayanıklılık', desc: 'Maksimum can ve savunma' },
-  agi: { name: 'AGI', label: 'Çeviklik', desc: 'Hareket/saldırı hızı ve kritik şansı' },
-  int: { name: 'INT', label: 'Zekâ', desc: 'Büyü hasarı, mana ve mana yenilenmesi' },
+  vit: { name: 'VIT', label: 'Canlılık', desc: 'Maksimum can ve can yenilenmesi' },
+  agi: { name: 'AGI', label: 'Çeviklik', desc: 'Saldırı ve hareket hızı' },
+  int: { name: 'INT', label: 'Zekâ', desc: 'Büyü gücü, mana ve mana yenilenmesi' },
+  dex: { name: 'DEX', label: 'Beceri', desc: 'Kritik şansı, kritik hasarı ve isabet' },
+  end: { name: 'END', label: 'Dayanıklılık', desc: 'Savunma, hasar azaltma ve ek can' },
+  luk: { name: 'LUK', label: 'Şans', desc: 'Nadir eşya, ganimet ve altın bulma' },
+};
+
+// Hazır yapılar: dağıtılmamış puanları bu ağırlıklarla dağıtır
+export const BUILDS = {
+  warrior: { name: 'Güçlü Savaşçı', w: { str: 5, vit: 2, end: 2, dex: 1 } },
+  assassin: { name: 'Hızlı Suikastçı', w: { agi: 4, dex: 4, str: 2 } },
+  mage: { name: 'Büyücü', w: { int: 6, vit: 2, agi: 1, dex: 1 } },
+  dragonHunter: { name: 'Ejderha Avcısı', w: { str: 3, dex: 3, end: 2, luk: 2 } },
+  tank: { name: 'Dayanıklı Tank', w: { vit: 4, end: 5, str: 1 } },
 };
 
 // ---------------------------------------------------------------- Nadirlik
@@ -160,7 +184,7 @@ export const SKILL_ORDER = ['shadowSlash', 'flameBurst', 'phantomDash', 'lightni
 export const ENEMY_TYPES = {
   goblin: {
     name: 'Goblin', hp: 42, dmg: 7, speed: 5.4, radius: 0.45, height: 1.25, attackRange: 1.7, attackCd: 1.0,
-    aggro: 17, xp: 14, gold: [2, 6], def: 0,
+    aggro: 17, xp: 14, gold: [2, 6], def: 0, evasion: 0.06,
     attacks: ['stab', 'slash'], loot: [['goblin_ear', 0.55], ['moon_herb', 0.1]], voice: 1.6,
   },
   skeleton: {
@@ -175,17 +199,17 @@ export const ENEMY_TYPES = {
   },
   spider: {
     name: 'Dev Örümcek', hp: 70, dmg: 8, speed: 5.0, radius: 0.95, height: 1.1, attackRange: 2.0, attackCd: 1.3,
-    aggro: 18, xp: 28, gold: [3, 8], def: 2, poison: { dps: 0.35, dur: 4 }, ranged: { range: 13, cd: 3.2 },
+    aggro: 18, xp: 28, gold: [3, 8], def: 2, evasion: 0.04, poison: { dps: 0.35, dur: 4 }, ranged: { range: 13, cd: 3.2 },
     attacks: ['bite', 'spit'], loot: [['spider_silk', 0.6]], voice: 2.2,
   },
   shadowKnight: {
     name: 'Gölge Şövalyesi', hp: 260, dmg: 24, speed: 5.0, radius: 0.6, height: 2.1, attackRange: 2.5, attackCd: 1.5,
-    aggro: 22, xp: 90, gold: [14, 30], def: 10, dash: true, extractable: true, shadowClass: 'Şövalye',
+    aggro: 22, xp: 90, gold: [14, 30], def: 10, evasion: 0.05, dash: true, extractable: true, shadowClass: 'Şövalye',
     attacks: ['slash', 'overhead', 'thrust'], loot: [['shadow_essence', 0.45]], voice: 0.7,
   },
   wyvern: {
     name: 'Wyvern', hp: 230, dmg: 20, speed: 7.0, radius: 1.4, height: 2.6, attackRange: 3.2, attackCd: 2.2,
-    aggro: 26, xp: 85, gold: [12, 26], def: 6, flying: true, ranged: { range: 20, cd: 4 },
+    aggro: 26, xp: 85, gold: [12, 26], def: 6, evasion: 0.08, flying: true, ranged: { range: 20, cd: 4 },
     attacks: ['dive', 'fireball'], loot: [['dragon_scale', 0.25]], voice: 1.2,
   },
   dragonGuard: {
@@ -198,21 +222,36 @@ export const ENEMY_TYPES = {
 // Elit çarpanları
 export const ELITE = { hp: 3.2, dmg: 1.5, xp: 3.5, gold: 3, scale: 1.3 };
 
+// Boss XP'si: boss seviyesinin bir seviyelik XP'sinin xpWorth katı (sabit sayı değil)
+
 // Bosslar (sabit seviye)
 export const BOSSES = {
   morvath: {
-    name: 'MORVATH', title: 'Çürümüş Kral', hp: 1300, dmg: 18, def: 8, xp: 900, gold: [150, 220],
+    name: 'MORVATH', title: 'Çürümüş Kral', hp: 1300, dmg: 18, def: 8, xpWorth: 0.6, gold: [150, 220],
     radius: 1.3, height: 4.2, speed: 4.2, extractable: true, shadowClass: 'Kral', music: 'boss',
   },
   vyrax: {
-    name: 'VYRAX', title: 'Kızıl Fırtına', hp: 2500, dmg: 30, def: 14, xp: 5000, gold: [500, 800],
+    name: 'VYRAX', title: 'Kızıl Fırtına', level: 15, hp: 2500, dmg: 30, def: 14, xpWorth: 1.0, gold: [500, 800],
     radius: 3.2, height: 6, speed: 7, extractable: true, shadowClass: 'Ejderha', music: 'boss',
   },
   astragon: {
-    name: 'ASTRAGON', title: 'Kadim Kara Ejderha', hp: 3600, dmg: 38, def: 20, xp: 20000, gold: [3000, 4000],
+    name: 'ASTRAGON', title: 'Kadim Kara Ejderha', level: 20, hp: 3600, dmg: 38, def: 20, xpWorth: 1.5, gold: [3000, 4000],
     radius: 6.5, height: 12, speed: 8, extractable: true, shadowClass: 'Kadim Ejderha', music: 'final',
   },
 };
+
+/** Boss değerleri (istemci boss sınıfları ve sunucu ortak HP/XP hesabı için tek kaynak) */
+export function bossStatsForLevel(id, lvl) {
+  const B = BOSSES[id];
+  const l = Math.max(1, lvl) - 1;
+  const dragon = id !== 'morvath';
+  return {
+    hp: Math.round(B.hp * (1 + (dragon ? 0.28 : 0.32) * l)),
+    dmg: Math.round(B.dmg * (1 + (dragon ? 0.14 : 0.16) * l)),
+    def: dragon ? B.def : Math.round(B.def * (1 + 0.15 * l)),
+    xp: Math.round(PROGRESSION.xpToNext(lvl) * B.xpWorth),
+  };
+}
 
 export function enemyStatsForLevel(base, lvl) {
   const l = Math.max(1, lvl) - 1;
@@ -220,7 +259,9 @@ export function enemyStatsForLevel(base, lvl) {
     hp: Math.round(base.hp * (1 + 0.28 * l)),
     dmg: Math.round(base.dmg * (1 + 0.16 * l)),
     def: Math.round((base.def || 0) * (1 + 0.15 * l)),
-    xp: Math.round(base.xp * (1 + 0.35 * l)),
+    // türün xp değeri / 20 = kaç "standart canavar" ettiği (goblin 0.7 … muhafız 11.5)
+    xp: Math.round(PROGRESSION.xpUnit(lvl) * base.xp / 20),
+    evasion: Math.min(0.3, 0.03 + 0.0008 * l + (base.evasion || 0)),
   };
 }
 
@@ -243,41 +284,41 @@ export const QUESTS = {
   m1: {
     main: true, title: 'Avın Başlangıcı', giver: 'Yaşlı Thalion',
     desc: 'Goblinler köyün tahıl ambarlarını yağmalıyor. Goblin Ormanı\'na git ve 10 goblin avla.',
-    obj: { type: 'kill', target: 'goblin', count: 10 }, reward: { xp: 220, gold: 60, unlock: 'dungeon' }, next: 'm2',
+    obj: { type: 'kill', target: 'goblin', count: 10 }, reward: { xpf: 0.8, lvl: 3, gold: 60, unlock: 'dungeon' }, next: 'm2',
   },
   m2: {
     main: true, title: 'Lanetli Zindan', giver: 'Yaşlı Thalion',
     desc: 'Ormanın doğusundaki Lanetli Zindan\'a gir, dalgaları temizle ve Çürümüş Kral Morvath\'ı yen.',
-    obj: { type: 'dungeon', count: 1 }, reward: { xp: 600, gold: 150, item: 'rare', unlock: 'fortress' }, next: 'm3',
+    obj: { type: 'dungeon', count: 1 }, reward: { xpf: 1.0, lvl: 5, gold: 150, item: 'rare', unlock: 'fortress' }, next: 'm3',
   },
   m3: {
     main: true, title: 'Kemik Kalesi\'nin Lordu', giver: 'Yaşlı Thalion',
     desc: 'İskelet Kalesi\'nde ölüleri yöneten Gölge Komutanı\'nı bul ve yok et.',
-    obj: { type: 'defeat', target: 'commander', count: 1 }, reward: { xp: 1400, gold: 300, item: 'epic', unlock: 'volcano' }, next: 'm4',
+    obj: { type: 'defeat', target: 'commander', count: 1 }, reward: { xpf: 1.0, lvl: 8, gold: 300, item: 'epic', unlock: 'volcano' }, next: 'm4',
   },
   m4: {
     main: true, title: 'Ateşin Kalbi', giver: 'Yaşlı Thalion',
     desc: 'Ejderha Dağları\'nın mühürlü geçidini açmak için Volkanik Bölge\'den 5 Lav Taşı topla.',
-    obj: { type: 'collect', target: 'lava_stone', count: 5 }, reward: { xp: 2600, gold: 450, unlock: 'mountains' }, next: 'm5',
+    obj: { type: 'collect', target: 'lava_stone', count: 5 }, reward: { xpf: 1.0, lvl: 11, gold: 450, unlock: 'mountains' }, next: 'm5',
   },
   m5: {
     main: true, title: 'Ejderha Avcısı', giver: 'Yaşlı Thalion',
     desc: 'Dağların zirvesinde yuva yapan Kızıl Ejderha Vyrax\'ı avla.',
-    obj: { type: 'defeat', target: 'vyrax', count: 1 }, reward: { xp: 4000, gold: 800, item: 'legendary', unlock: 'lair' }, next: 'm6',
+    obj: { type: 'defeat', target: 'vyrax', count: 1 }, reward: { xpf: 1.2, lvl: 15, gold: 800, item: 'legendary', unlock: 'lair' }, next: 'm6',
   },
   m6: {
     main: true, title: 'DRAGONFALL', giver: 'Yaşlı Thalion',
     desc: 'Kadim Kara Ejderha Astragon uyandı. Yuvasına gir ve dünyanın kaderini belirle.',
-    obj: { type: 'defeat', target: 'astragon', count: 1 }, reward: { xp: 10000, gold: 3000, item: 'mythic' }, next: null,
+    obj: { type: 'defeat', target: 'astragon', count: 1 }, reward: { xpf: 1.5, lvl: 20, gold: 3000, item: 'mythic' }, next: null,
   },
   // Yan görevler (köydeki ilan panosundan alınır)
-  s1: { title: 'Örümcek Yuvası', desc: 'Ormandaki dev örümcekler avcıları zehirliyor. 6 Dev Örümcek öldür.', obj: { type: 'kill', target: 'spider', count: 6 }, reward: { xp: 260, gold: 80, item: 'uncommon' }, minLevel: 1 },
-  s2: { title: 'Kemik Toplayıcı', desc: 'Simyacı Mira iksirleri için 8 Kemik Tozu istiyor.', obj: { type: 'collect', target: 'bone_dust', count: 8 }, reward: { xp: 700, gold: 160, potions: 3 }, minLevel: 5 },
-  s3: { title: 'Hazine Avcısı', desc: 'Bölgelerde saklı 3 gizli sandık bul ve aç.', obj: { type: 'chest', count: 3 }, reward: { xp: 500, gold: 200, item: 'rare' }, minLevel: 1 },
-  s4: { title: 'Elit Avı', desc: 'Parlayan auralı güçlü bir elit düşmanı yen.', obj: { type: 'elite', count: 1 }, reward: { xp: 400, gold: 120, item: 'rare' }, minLevel: 2 },
-  s5: { title: 'Kanat Kırıcı', desc: 'Volkanik göklerde uçan 4 Wyvern\'i düşür.', obj: { type: 'kill', target: 'wyvern', count: 4 }, reward: { xp: 2200, gold: 400, item: 'epic' }, minLevel: 9 },
-  s6: { title: 'Ork Kıyımı', desc: 'Volkanik Bölge\'deki 10 Orc\'u temizle.', obj: { type: 'kill', target: 'orc', count: 10 }, reward: { xp: 2400, gold: 380, item: 'rare' }, minLevel: 9 },
-  s7: { title: 'Ay Otu Hasadı', desc: 'Şifacı için 6 Ay Otu topla (parlayan bitkiler).', obj: { type: 'collect', target: 'moon_herb', count: 6 }, reward: { xp: 220, gold: 70, potions: 2 }, minLevel: 1 },
+  s1: { title: 'Örümcek Yuvası', desc: 'Ormandaki dev örümcekler avcıları zehirliyor. 6 Dev Örümcek öldür.', obj: { type: 'kill', target: 'spider', count: 6 }, reward: { xpf: 0.4, lvl: 3, gold: 80, item: 'uncommon' }, minLevel: 1 },
+  s2: { title: 'Kemik Toplayıcı', desc: 'Simyacı Mira iksirleri için 8 Kemik Tozu istiyor.', obj: { type: 'collect', target: 'bone_dust', count: 8 }, reward: { xpf: 0.5, lvl: 6, gold: 160, potions: 3 }, minLevel: 5 },
+  s3: { title: 'Hazine Avcısı', desc: 'Bölgelerde saklı 3 gizli sandık bul ve aç.', obj: { type: 'chest', count: 3 }, reward: { xpf: 0.5, lvl: 6, gold: 200, item: 'rare' }, minLevel: 1 },
+  s4: { title: 'Elit Avı', desc: 'Parlayan auralı güçlü bir elit düşmanı yen.', obj: { type: 'elite', count: 1 }, reward: { xpf: 0.4, lvl: 4, gold: 120, item: 'rare' }, minLevel: 2 },
+  s5: { title: 'Kanat Kırıcı', desc: 'Volkanik göklerde uçan 4 Wyvern\'i düşür.', obj: { type: 'kill', target: 'wyvern', count: 4 }, reward: { xpf: 0.5, lvl: 11, gold: 400, item: 'epic' }, minLevel: 9 },
+  s6: { title: 'Ork Kıyımı', desc: 'Volkanik Bölge\'deki 10 Orc\'u temizle.', obj: { type: 'kill', target: 'orc', count: 10 }, reward: { xpf: 0.5, lvl: 11, gold: 380, item: 'rare' }, minLevel: 9 },
+  s7: { title: 'Ay Otu Hasadı', desc: 'Şifacı için 6 Ay Otu topla (parlayan bitkiler).', obj: { type: 'collect', target: 'moon_herb', count: 6 }, reward: { xpf: 0.3, lvl: 2, gold: 70, potions: 2 }, minLevel: 1 },
 };
 export const MAIN_QUEST_ORDER = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'];
 
@@ -376,6 +417,80 @@ export const ZONES = {
     spawn: [0, -11],
   },
 };
+// ---------------------------------------------------------------- Parti / ortak oyun
+export const PARTY = {
+  max: 5,
+  inviteTtl: 60, // sn
+  offlineKick: 180, // sn: bağlantısı kopan üye bu süre sonra partiden çıkarılır
+  friendsMax: 100,
+  // ödül paylaşımı
+  share: { even: 0.5, damage: 0.5 }, // XP/altın payı: yarısı eşit, yarısı hasar katkısına göre
+  bonusPerMember: 0.12, // her ek üye toplam XP'yi %12 artırır (5 kişi: ×1.48)
+  levelCapAbove: 5, // canavar XP'si en çok (alıcının seviyesi + 5) seviyesindeymiş gibi hesaplanır
+  spreadFree: 20, // parti içi seviye farkı bu kadarı geçince herkesin XP'si azalır
+  spreadPenalty: 0.03, // her ek seviye farkı için
+  range: 45, // m: ödül için ölüm yerine uzaklık
+  combatWindow: 20000, // ms: yakın ve son 20 sn'de savaşmış olmak katılım sayılır
+  afk: 60000, // ms: bu süre hareketsiz/eylemsiz olan ödül alamaz
+  // zorluk ölçekleme (örnekteki oyuncu sayısına göre can çarpanı, ek oyuncu başına)
+  hpPerMember: { field: 0.35, dungeon: 0.6, boss: 0.75 },
+  dmgPerMember: { field: 0, dungeon: 0.1, boss: 0.1 },
+  bossRewardCooldown: 30 * 60000, // aynı bossu 30 dk içinde tekrar kesmek ödülü %25'e düşürür
+  dungeonRewardCooldown: 5 * 60000,
+};
+
+// Parti rolleri: zorunlu sınıf değil; oyuncu seçer (öneri özelliklerinden hesaplanır)
+export const ROLES = {
+  warrior: { name: 'Savaşçı', short: 'SV', color: '#e0a040', desc: 'Yakın dövüş: fiziksel hasar +%10', w: { str: 1, vit: 0.4 } },
+  tank: { name: 'Tank', short: 'TK', color: '#5aa0ff', desc: 'Düşmanlar seni öncelikli hedefler; aldığın hasar −%15', w: { vit: 0.7, end: 1 } },
+  mage: { name: 'Büyücü', short: 'BY', color: '#b07cff', desc: 'Uzaktan büyü: büyü hasarı +%12', w: { int: 1 } },
+  assassin: { name: 'Suikastçı', short: 'SK', color: '#ff5a6a', desc: 'Tek hedef: kritik şansı +%6', w: { agi: 0.7, dex: 1 } },
+  support: { name: 'Destek', short: 'DS', color: '#6affb0', desc: '15 m içindeki parti üyelerini saniyede %1.5 iyileştirir', w: { vit: 0.4, int: 0.6, luk: 0.4 } },
+};
+export function suggestRole(stats = {}) {
+  let best = 'warrior', bv = -1;
+  for (const [id, r] of Object.entries(ROLES)) {
+    const v = Object.entries(r.w).reduce((a, [k, w]) => a + ((stats[k] || 5) - 5) * w, 0);
+    if (v > bv) { bv = v; best = id; }
+  }
+  return best;
+}
+
+// Zindanlar (tek başına ya da parti lideri başlatır). boss: Morvath tipi final boss profili.
+export const DUNGEONS = {
+  crypt: { name: 'Lanetli Zindan', sub: 'Çürümüş Kral\'ın Mezarı', level: 5, count: 1, elites: 0,
+    waves: [['goblin', 'skeleton'], ['skeleton', 'spider'], ['skeleton', 'orc']], mini: { type: 'skeleton', name: 'Mezar Bekçisi' },
+    boss: { name: 'MORVATH', title: 'Çürümüş Kral', summon: 'skeleton' }, theme: null },
+  warren: { name: 'Goblin Yuvası', sub: 'Pis tünellerin kralı', level: 10, count: 1.3, elites: 1,
+    waves: [['goblin'], ['goblin', 'spider'], ['goblin', 'orc']], mini: { type: 'orc', name: 'Şef Muhafız Brug' },
+    boss: { name: 'GRUKK', title: 'Goblin Kralı', summon: 'goblin', tint: 0x6a9a30 }, theme: { fog: 0x0a0f05, hemiSky: 0x3a5a2a } },
+  nest: { name: 'Örümcek Kovanı', sub: 'Ağların altında zehir', level: 16, count: 1.2, elites: 1,
+    waves: [['spider'], ['spider', 'goblin'], ['spider', 'shadowKnight']], mini: { type: 'spider', name: 'Kovan Annesi' },
+    boss: { name: 'ARAKNA', title: 'Örümcek Kraliçesi', summon: 'spider', tint: 0x7a3aa0 }, theme: { fog: 0x0c0614, hemiSky: 0x4a2a6a } },
+  bonehalls: { name: 'Kemik Salonları', sub: 'Ölüler sıraya girer', level: 22, count: 1.3, elites: 1,
+    waves: [['skeleton'], ['skeleton', 'shadowKnight'], ['skeleton', 'orc', 'shadowKnight']], mini: { type: 'shadowKnight', name: 'Kemik Şövalyesi Ost' },
+    boss: { name: 'VAL\'DRAK', title: 'Kemik Lordu', summon: 'skeleton', tint: 0xd8d0b0 }, theme: { fog: 0x0a0a08, hemiSky: 0x5a5648 } },
+  pits: { name: 'Kan Çukurları', sub: 'Ork savaş arenası', level: 30, count: 1.1, elites: 2,
+    waves: [['orc', 'goblin'], ['orc'], ['orc', 'shadowKnight']], mini: { type: 'orc', name: 'Çukur Şampiyonu Rakk' },
+    boss: { name: 'GORMASH', title: 'Kan Şefi', summon: 'orc', tint: 0xa02a1a }, theme: { fog: 0x140504, hemiSky: 0x6a2a1a } },
+  vault: { name: 'Gölge Kasası', sub: 'Işığın girmediği yer', level: 38, count: 1.2, elites: 2,
+    waves: [['shadowKnight', 'skeleton'], ['shadowKnight', 'spider'], ['shadowKnight']], mini: { type: 'shadowKnight', name: 'Kasa Muhafızı Nyr' },
+    boss: { name: 'NYX', title: 'Gölgelerin Annesi', summon: 'shadowKnight', tint: 0x3a2a6a }, theme: { fog: 0x040308, hemiSky: 0x2a2048, fogDensity: 0.04 } },
+  forge: { name: 'Kor Demirhanesi', sub: 'Lav ve çelik', level: 46, count: 1.2, elites: 2,
+    waves: [['orc', 'wyvern'], ['orc', 'shadowKnight'], ['wyvern', 'orc', 'dragonGuard']], mini: { type: 'dragonGuard', name: 'Demirci Ustası Hagar' },
+    boss: { name: 'IGNAR', title: 'Kor Demircisi', summon: 'orc', tint: 0xff6a20 }, theme: { fog: 0x1a0804, hemiSky: 0x8a3a10, sun: 0xff8a40 } },
+  depths: { name: 'Ejder Derinlikleri', sub: 'Pullu muhafızların inleri', level: 56, count: 1.1, elites: 2,
+    waves: [['wyvern', 'dragonGuard'], ['dragonGuard', 'shadowKnight'], ['dragonGuard', 'wyvern']], mini: { type: 'dragonGuard', name: 'Ejder Komutanı Sorr' },
+    boss: { name: 'DRAKMOR', title: 'Ejder Muhafız Lordu', summon: 'dragonGuard', tint: 0x8a2a2a }, theme: { fog: 0x100404, hemiSky: 0x5a2020 } },
+  frost: { name: 'Buz Mahzeni', sub: 'Donmuş krallığın kalbi', level: 68, count: 1.3, elites: 3,
+    waves: [['skeleton', 'shadowKnight'], ['shadowKnight', 'dragonGuard'], ['skeleton', 'dragonGuard', 'wyvern']], mini: { type: 'shadowKnight', name: 'Buz Şövalyesi Hrim' },
+    boss: { name: 'KRYOS', title: 'Buz Kral', summon: 'skeleton', tint: 0x8ad8ff }, theme: { fog: 0x0a1418, hemiSky: 0x6a9ab0, sun: 0xbfe8ff } },
+  abyss: { name: 'Uçurum Kapısı', sub: 'Kaosun eşiği', level: 85, count: 1.4, elites: 4,
+    waves: [['shadowKnight', 'wyvern', 'orc'], ['dragonGuard', 'shadowKnight', 'spider'], ['dragonGuard', 'wyvern', 'shadowKnight']], mini: { type: 'dragonGuard', name: 'Uçurum Bekçisi Vael' },
+    boss: { name: 'ZAR\'GOTH', title: 'Kaos Lordu', summon: 'shadowKnight', tint: 0x9a1aff }, theme: { fog: 0x0c0414, hemiSky: 0x5a1a8a, fogDensity: 0.035 } },
+};
+export const DUNGEON_ORDER = Object.keys(DUNGEONS);
+
 export const ZONE_ORDER = ['village', 'forest', 'dungeon', 'fortress', 'volcano', 'mountains', 'lair'];
 
 // ---------------------------------------------------------------- Grafik ön ayarları

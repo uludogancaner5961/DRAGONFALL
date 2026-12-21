@@ -2,6 +2,8 @@
 // gökten düşen meteorlar. Her mermi gerçek çarpışma kontrolüyle hasar verir.
 import * as THREE from 'three';
 
+const _h = new THREE.Vector3();
+
 export class Projectiles {
   constructor(game) {
     this.game = game;
@@ -35,6 +37,7 @@ export class Projectiles {
       life: o.life || 3, owner: o.owner || 'enemy', damage: o.damage, color: o.color ?? 0xffffff,
       kind: o.kind || 'orb', pierce: !!o.pierce, gravity: o.gravity || 0, onHit: o.onHit, onExpire: o.onExpire,
       hit: new Set(), size: o.size || 0.4, trail: o.trail ?? true, explodeOnGround: o.explodeOnGround ?? true, t: 0,
+      homing: o.homing || null, // { target, turn }: yavaşça hedefe döner (kaçınılabilir)
     };
     let mesh;
     if (p.kind === 'crescent') {
@@ -64,6 +67,12 @@ export class Projectiles {
       p.t += dt;
       p.life -= dt;
       p.vel.y -= p.gravity * dt;
+      const H = p.homing;
+      if (H && H.target && !H.target.dead) {
+        const sp = p.vel.length();
+        _h.set(H.target.position.x - p.pos.x, H.target.position.y + 1 - p.pos.y, H.target.position.z - p.pos.z).setLength(sp);
+        p.vel.lerp(_h, 1 - Math.exp(-dt * H.turn)).setLength(sp);
+      }
       p.pos.addScaledVector(p.vel, dt);
       p.mesh.position.copy(p.pos);
       if (p.kind === 'crescent') p.mesh.material.opacity = Math.min(0.95, p.life * 2);

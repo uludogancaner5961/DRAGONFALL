@@ -242,6 +242,8 @@ h3.ph { font-family: var(--font-title); font-size: 14px; letter-spacing: 2px; co
 .stat-row .sd { flex: 1; font-size: 11px; color: var(--muted); }
 .stat-row .sv { width: 50px; text-align: right; font-weight: 700; font-size: 16px; }
 .stat-row .btn { margin-left: 10px; width: 30px; padding: 4px 0; }
+.stat-row { padding: 6px 10px; }
+.stat-quick { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
 .derived { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; font-size: 13px; }
 .derived div { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed rgba(255, 255, 255, .06); }
 .derived b { color: #fff; }
@@ -534,3 +536,37 @@ table.lb i.on { display: inline-block; width: 7px; height: 7px; border-radius: 5
 .vd-sn { font-family: var(--font-title); color: var(--gold-bright); letter-spacing: 1px; display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .vd-sn svg { width: 22px; height: 22px; }
 @media (max-width: 700px) { .pl-pts { display: none; } .pl-st { width: 90px; } table.lb th:nth-child(8), table.lb td:nth-child(8) { display: none; } }
+
+/* ---------------------------------------------------------------- Parti / arkadaş */
+#party-frames { position: absolute; left: 16px; top: 128px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; z-index: 5; }
+#party-frames .pf { width: 190px; padding: 5px 7px; background: rgba(10, 8, 14, .72); border: 1px solid rgba(201, 162, 74, .25); border-radius: 3px; }
+#party-frames .pf.off { opacity: .45; }
+.pf-top { display: flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; overflow: hidden; }
+.pf-top b { overflow: hidden; text-overflow: ellipsis; }
+.pfx-lv { color: var(--muted); font-size: 11px; }
+.pf-zone { margin-left: auto; color: #c9a24a; font-size: 10px; }
+.pf-role { display: inline-block; min-width: 20px; padding: 1px 3px; border-radius: 2px; color: #120e08; font: 700 9px/1.4 var(--font-ui, sans-serif); text-align: center; }
+.pf-bar { height: 5px; margin-top: 3px; background: rgba(255, 255, 255, .08); border-radius: 2px; overflow: hidden; }
+.pf-bar i { display: block; height: 100%; transition: width .3s; }
+.pf-bar.hp i { background: linear-gradient(90deg, #8a1a1a, #e04040); }
+.pf-bar.mp i { background: linear-gradient(90deg, #1a3a8a, #4a8aff); }
+.pa-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.pa-row input { flex: 1; min-width: 140px; padding: 7px 9px; background: rgba(0, 0, 0, .4); border: 1px solid rgba(201, 162, 74, .35); color: #fff; }
+.pa-row.roles .btn.active { border-color: #f0cf7a; box-shadow: 0 0 10px rgba(240, 207, 122, .35); }
+.pa-list { display: flex; flex-direction: column; gap: 4px; }
+.pa-member { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: rgba(255, 255, 255, .03); border: 1px solid rgba(201, 162, 74, .12); }
+.pa-member.off { opacity: .5; }
+.pa-name { flex: 1; min-width: 0; font-size: 13px; }
+.pa-name .pf-bar { max-width: 220px; }
+.pa-acts { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.fr-dot { width: 9px; height: 9px; border-radius: 50%; background: #555; flex: none; }
+.fr-dot.on { background: #4ae06a; box-shadow: 0 0 6px #4ae06a; }
+.mp-invite.party .iv-title { color: #6affb0; }
+#mp-chat .cm.p { color: #9affc8; }
+#mp-chat .cm.p .tag { color: #4ae08a; }
+.modal-card.dg-modal { width: min(720px, 94vw); max-height: 92vh; display: flex; flex-direction: column; padding: 18px 22px; background: rgba(12, 10, 16, .97); }
+.dg-list { display: flex; flex-direction: column; gap: 5px; min-height: 0; flex: 1 1 auto; max-height: 60vh; overflow-y: auto; margin: 10px 0; text-align: left; }
+.dg-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; background: rgba(255, 255, 255, .03); border: 1px solid rgba(201, 162, 74, .15); }
+.dg-row > div:first-child { flex: 1; }
+.dg-row.locked { opacity: .5; }
+@media (max-width: 760px) { #party-frames { top: 96px; left: 8px; } #party-frames .pf { width: 150px; } }

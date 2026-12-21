@@ -358,7 +358,8 @@ export class Effects {
   }
 
   /** Halka şok dalgası */
-  shockwave(pos, color = 0xffc070, radius = 5, dur = 0.5, y = 0.08) {
+  // linear: sabit hızla genişleyen, sona kadar görünür halka (kaçınılması gereken dalgalar için)
+  shockwave(pos, color = 0xffc070, radius = 5, dur = 0.5, y = 0.08, linear = false) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const m = new THREE.Mesh(this.ringGeo, mat);
     m.position.set(pos.x, pos.y + y, pos.z);
@@ -367,9 +368,9 @@ export class Effects {
     this.timed.push({
       obj: m, t: 0, dur,
       update: (p) => {
-        const s = 0.3 + radius * (1 - Math.pow(1 - p, 3));
+        const s = 0.3 + radius * (linear ? p : 1 - Math.pow(1 - p, 3));
         m.scale.set(s, 1, s);
-        mat.opacity = 0.9 * (1 - p);
+        mat.opacity = 0.9 * (linear ? 1 - p * p : 1 - p);
       },
     });
   }

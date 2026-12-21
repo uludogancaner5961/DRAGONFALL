@@ -19,6 +19,10 @@ const TRACKS = {
   lair: { root: 41, scale: 'harmonic', tempo: 54, chords: [[0, 3, 6], [1, 4, 8], [0, 3, 7], [-1, 3, 6]], pad: 0.6, bells: 0.3, drums: 0.25 },
   boss: { root: 45, scale: 'harmonic', tempo: 150, chords: [[0, 3, 7], [-4, 0, 3], [-2, 1, 5], [-1, 3, 6]], pad: 0.4, bells: 0.15, drums: 1, bass: true, brass: true },
   final: { root: 41, scale: 'phrygian', tempo: 140, chords: [[0, 3, 7], [1, 5, 8], [-2, 1, 5], [-1, 3, 6]], pad: 0.55, bells: 0.1, drums: 1, bass: true, brass: true, choir: true },
+  // boss aşama müzikleri: daha hızlı, daha karanlık
+  boss2: { root: 44, scale: 'harmonic', tempo: 168, chords: [[0, 3, 7], [1, 4, 8], [-2, 1, 5], [-1, 3, 6]], pad: 0.35, bells: 0.2, drums: 1.2, bass: true, brass: true },
+  final2: { root: 40, scale: 'phrygian', tempo: 154, chords: [[0, 3, 7], [1, 4, 8], [-4, 0, 3], [-1, 3, 6]], pad: 0.6, bells: 0.15, drums: 1.15, bass: true, brass: true, choir: true },
+  final3: { root: 38, scale: 'harmonic', tempo: 172, chords: [[0, 3, 7], [1, 5, 8], [-1, 2, 6], [-2, 1, 5]], pad: 0.5, bells: 0.25, drums: 1.35, bass: true, brass: true, choir: true },
 };
 
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);

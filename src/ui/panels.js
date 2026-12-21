@@ -2,8 +2,11 @@
 // Dünya Haritası, Ayarlar, Tüccar, İlan Panosu, Diyalog, Duraklatma menüsü.
 import {
   STAT_INFO, SKILLS, SKILL_ORDER, EQUIP_SLOTS, SLOT_NAMES, RARITIES, RARITY_INDEX, QUESTS, MAIN_QUEST_ORDER, ZONES, ZONE_ORDER,
-  CONSUMABLES, MATERIALS, SHADOW_CLASSES, QUALITY_ORDER, QUALITY_LABELS,
+  CONSUMABLES, MATERIALS, SHADOW_CLASSES, QUALITY_ORDER, QUALITY_LABELS, STAT_KEYS, BUILDS, PROGRESSION, LEVEL_BANDS,
 } from '../config.js';
+import { questXp } from '../shared/rules.js';
+
+const levelBand = (L) => LEVEL_BANDS.find((b) => L <= b.max) || LEVEL_BANDS[LEVEL_BANDS.length - 1];
 import { icon, itemIcon, SLOT_ICON } from './icons.js';
 import { statLine, itemPower, rarityOf } from '../inventory/items.js';
 import { INVENTORY_SIZE } from '../inventory/inventory.js';
@@ -92,7 +95,7 @@ export class Panels {
     const g = this.game;
     const st = g.state;
     const d = g.stats.derived;
-    const rows = ['str', 'vit', 'agi', 'int'].map((k) => `
+    const rows = STAT_KEYS.map((k) => `
       <div class="stat-row"><span class="sn">${STAT_INFO[k].name}</span><span class="sd">${STAT_INFO[k].label} — ${STAT_INFO[k].desc}</span>
       <span class="sv">${d[k]}</span><button class="btn" data-act="alloc" data-stat="${k}" ${st.statPoints ? '' : 'disabled'}>+</button></div>`).join('');
     const pct = (x) => (x * 100).toFixed(1) + '%';
@@ -100,21 +103,24 @@ export class Panels {
     <div class="cols">
       <div>
         <div class="char-portrait"><div class="lvl">Seviye ${st.level}</div><div class="pw">GÜÇ PUANI ${formatNum(d.power)}</div>
-          <div class="muted">XP ${formatNum(st.xp)} / ${formatNum(g.stats.xpToNext())}</div></div>
+          <div class="muted">${levelBand(st.level).name} kademesi · ${st.level >= PROGRESSION.maxLevel ? 'MAKS. SEVİYE' : `XP ${formatNum(st.xp)} / ${formatNum(g.stats.xpToNext())}`}</div></div>
         <h3 class="ph">ÖZELLİKLER <span class="muted">(Dağıtılacak puan: <b style="color:#f0cf7a">${st.statPoints}</b>)</span></h3>
         ${rows}
-        ${st.statPoints >= 5 ? '<div style="margin-top:8px;display:flex;gap:6px">' + ['str', 'vit', 'agi', 'int'].map((k) => `<button class="btn sm" data-act="alloc5" data-stat="${k}">+5 ${STAT_INFO[k].name}</button>`).join('') + '</div>' : ''}
+        ${st.statPoints >= 5 ? '<div class="stat-quick">' + STAT_KEYS.map((k) => `<button class="btn sm" data-act="alloc5" data-stat="${k}">+5 ${STAT_INFO[k].name}</button>`).join('') + '</div>' : ''}
       </div>
       <div>
         <h3 class="ph">SAVAŞ DEĞERLERİ</h3>
         <div class="derived">
           <div>Maks. Can <b>${d.maxHp}</b></div><div>Maks. Mana <b>${d.maxMp}</b></div>
           <div>Fiziksel Saldırı <b>${d.attack}</b></div><div>Büyü Gücü <b>${d.magic}</b></div>
-          <div>Savunma <b>${d.defense}</b></div><div>Hasar Azaltma <b>${pct(1 - 100 / (100 + d.defense * 4))}</b></div>
+          <div>Savunma <b>${d.defense}</b></div><div>Hasar Azaltma <b>${pct(1 - (100 / (100 + d.defense * 4)) * (1 - d.damageReduction))}</b></div>
           <div>Kritik Şansı <b>${pct(d.critChance)}</b></div><div>Kritik Hasar <b>${pct(d.critDamage)}</b></div>
           <div>Hareket Hızı <b>${pct(d.moveSpeed)}</b></div><div>Saldırı Hızı <b>${pct(d.attackSpeed)}</b></div>
           <div>Mana Yenilenme <b>${d.mpRegen.toFixed(1)}/sn</b></div><div>Can Çalma <b>${pct(d.lifesteal)}</b></div>
+          <div>İsabet <b>+${pct(d.accuracy)}</b></div><div>Ganimet Şansı <b>+${pct(d.lootBonus)}</b></div>
         </div>
+        ${st.statPoints > 0 ? `<h3 class="ph">HAZIR YAPILAR <span class="muted">(kalan ${st.statPoints} puanı dağıtır)</span></h3>
+          <div class="stat-quick" style="margin-bottom:10px">${Object.entries(BUILDS).map(([id, b]) => `<button class="btn sm" data-act="build" data-id="${id}" title="${Object.entries(b.w).map(([k, w]) => STAT_INFO[k].name + ' ' + w).join(' · ')}">${b.name}</button>`).join('')}</div>` : ''}
         <h3 class="ph">KAYITLAR</h3>
         <div class="derived">
           <div>Öldürülen <b>${st.counters.kills}</b></div><div>Ölüm <b>${st.counters.deaths}</b></div>
@@ -242,7 +248,7 @@ export class Panels {
     const card = (id, done = false) => {
       const q = QUESTS[id];
       const r = q.reward;
-      const rew = [r.xp && `${r.xp} XP`, r.gold && `${r.gold} altın`, r.item && `${RARITIES[RARITY_INDEX[r.item]].name} eşya`, r.potions && `${r.potions} iksir`, r.unlock && `Bölge: ${ZONES[r.unlock].name}`].filter(Boolean).join(' · ');
+      const rew = [`${questXp(r, g.state.level)} XP`, r.gold && `${r.gold} altın`, r.item && `${RARITIES[RARITY_INDEX[r.item]].name} eşya`, r.potions && `${r.potions} iksir`, r.unlock && `Bölge: ${ZONES[r.unlock].name}`].filter(Boolean).join(' · ');
       return `<div class="quest-card ${q.main ? 'main' : ''} ${done ? 'done' : ''}"><div class="qn">${q.main ? '◆ ' : ''}${q.title}${done ? ' ✓' : ''}</div>
         <div class="qd">${q.desc}</div>${done ? '' : `<div class="qr">İlerleme: ${g.quests.progressOf(id)} / ${q.obj.count}</div>`}<div class="qr">Ödül: ${rew}</div></div>`;
     };
@@ -338,7 +344,7 @@ export class Panels {
     const cards = avail.map((id) => {
       const q = QUESTS[id];
       return `<div class="quest-card"><div class="qn">${q.title}</div><div class="qd">${q.desc}</div>
-        <div class="qr">Ödül: ${q.reward.xp} XP · ${q.reward.gold} altın${q.reward.item ? ' · ' + RARITIES[RARITY_INDEX[q.reward.item]].name + ' eşya' : ''}${q.reward.potions ? ' · ' + q.reward.potions + ' iksir' : ''}</div>
+        <div class="qr">Ödül: ${questXp(q.reward, g.state.level)} XP · ${q.reward.gold} altın${q.reward.item ? ' · ' + RARITIES[RARITY_INDEX[q.reward.item]].name + ' eşya' : ''}${q.reward.potions ? ' · ' + q.reward.potions + ' iksir' : ''}</div>
         <button class="btn sm" style="margin-top:6px" data-act="accept" data-id="${id}">Kabul Et</button></div>`;
     }).join('');
     const locked = Object.keys(QUESTS).filter((id) => !QUESTS[id].main && !g.quests.isActive(id) && !g.quests.isDone(id) && QUESTS[id].minLevel > g.state.level);
@@ -376,7 +382,7 @@ export class Panels {
   }
 
   onClick(e) {
-    const b = e.target.closest('[data-act]');
+    const b = e.target.closest('[data-act],[data-pa]');
     if (!b) return;
     if (this.custom && this.custom(b)) { this.game.audio.play('ui'); return; }
     const g = this.game;
@@ -391,6 +397,7 @@ export class Panels {
       case 'close': this.close(); return;
       case 'alloc': g.stats.allocate(b.dataset.stat, 1); g.audio.play('equip'); break;
       case 'alloc5': g.stats.allocate(b.dataset.stat, 5); g.audio.play('equip'); break;
+      case 'build': if (g.stats.applyBuild(id)) { g.audio.play('equip'); this.ui.toast(`${BUILDS[id].name} yapısı uygulandı`, "quest"); } break;
       case 'sel': this.selected = id; break;
       case 'selEq': this.selected = g.state.equipment[b.dataset.slot] ? 'eq:' + b.dataset.slot : null; break;
       case 'equip': g.inventory.equip(id); this.selected = null; break;

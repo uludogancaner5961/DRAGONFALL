@@ -356,6 +356,7 @@ export class DragonView {
     this.p = {
       flap: 0, // 0 = katlı (yerde), 1 = uçuş
       flapSpeed: 1,
+      glide: 0, // 1 = kanatlar açık süzülme (çırpma yok)
       jaw: 0,
       neckYaw: 0, neckPitch: 0,
       walk: 0, // 0..1 yürüyüş hızı
@@ -532,17 +533,19 @@ export class DragonView {
     // ---- kanatlar
     const fb = off.flapBoost || 0;
     const flapAmt = clamp(flying + fb, 0, 1.4);
-    this.flapPhase += dt * (5.5 * P.flapSpeed + fb * 4) * (flapAmt > 0.01 ? 1 : 0.3);
+    const glide = clamp(P.glide, 0, 1) * (1 - clamp(fb, 0, 1));
+    this.flapPhase += dt * (5.5 * P.flapSpeed + fb * 4) * (flapAmt > 0.01 ? 1 - glide * 0.7 : 0.3);
     const spread = clamp(Math.max(flapAmt, off.spread || 0), 0, 1) * (1 - death * 0.7);
+    const amp = flapAmt * (1 - glide * 0.85); // süzülürken kanatlar açık kalır, hafifçe titrer
     for (const W of this.wings) {
       const s = W.s;
       const fs = Math.sin(this.flapPhase);
       const fs2 = Math.sin(this.flapPhase - 0.7);
       // katlı: omuz hafif yukarı/geri, dirsek ve bilek arkaya katlanır
-      const flapZ = lerp(0.32 + Math.sin(this.t * 1.2) * 0.04, 0.15 + fs * 0.75 * flapAmt, spread);
+      const flapZ = lerp(0.32 + Math.sin(this.t * 1.2) * 0.04, 0.15 + glide * 0.12 + fs * 0.75 * amp, spread);
       W.sh.rotation.set(0, s * lerp(0.9, 0.15, spread), s * flapZ - death * 0.5 * s);
-      W.elbow.rotation.set(0, s * lerp(-2.2, 0.15 - fs2 * 0.25 * flapAmt, spread), s * lerp(-0.2, fs2 * 0.3 * flapAmt, spread));
-      W.wrist.rotation.set(0, s * lerp(2.5, 0.1 - fs2 * 0.15 * flapAmt, spread), s * lerp(0.2, fs2 * 0.2 * flapAmt, spread));
+      W.elbow.rotation.set(0, s * lerp(-2.2, 0.15 - fs2 * 0.25 * amp, spread), s * lerp(-0.2, fs2 * 0.3 * amp, spread));
+      W.wrist.rotation.set(0, s * lerp(2.5, 0.1 - fs2 * 0.15 * amp, spread), s * lerp(0.2, fs2 * 0.2 * amp, spread));
     }
     this._updateMembranes();
   }
